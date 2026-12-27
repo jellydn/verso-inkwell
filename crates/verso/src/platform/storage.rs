@@ -49,10 +49,14 @@ pub struct DevicePaths {
     pub font_dirs: Vec<PathBuf>,
     /// The folder in `font_dirs` whose subfolders are font packs, installed
     /// from Settings → Updates & downloads → Downloads as
-    /// `verso/fonts/<pack>/`: each is scanned too. Only Verso's own folder:
-    /// subfolders of the user's `/mnt/us/fonts` would register fonts nobody
-    /// set up and lay every book out again.
+    /// `verso/fonts/<pack>/`: each is scanned too.
     pub font_packs: Option<PathBuf>,
+    /// The user's font folder in `font_dirs` whose subfolders are scanned
+    /// too, one family each, as Inkwell's Books downloads them
+    /// (`/mnt/us/fonts/<Family>/`). Fork only: upstream scans just the
+    /// folder itself. A subfolder named like a family a pack has is left
+    /// out, so the family doesn't register twice.
+    pub user_font_folders: Option<PathBuf>,
     /// The device's own font folder in `font_dirs`: the font menus list
     /// only the fonts from it they know (`screens::text_sheet`).
     pub system_fonts: Option<PathBuf>,
@@ -171,6 +175,7 @@ pub(crate) fn kobo(onboard: &Path) -> DevicePaths {
         // Kobo's own folder for sideloaded fonts.
         font_dirs: vec![verso.join("fonts"), onboard.join("fonts")],
         font_packs: Some(verso.join("fonts")),
+        user_font_folders: None,
         // No system font folder in `font_dirs` on the Kobo.
         system_fonts: None,
         script_fonts: Some(verso.join("fonts/scripts")),
@@ -218,6 +223,7 @@ fn device() -> DevicePaths {
         cache: us.join("verso/cache"),
         font_dirs: vec![us.join("verso/fonts"), "/usr/java/lib/fonts".into(), us.join("fonts")],
         font_packs: Some(us.join("verso/fonts")),
+        user_font_folders: Some(us.join("fonts")),
         system_fonts: Some("/usr/java/lib/fonts".into()),
         script_fonts: Some(us.join("verso/fonts/scripts")),
         koreader: Some(us.join("koreader")),
@@ -263,6 +269,7 @@ fn device() -> DevicePaths {
             "/usr/share/fonts/liberation-mono-fonts".into(),
         ],
         font_packs: None,
+        user_font_folders: None,
         // Stand-ins for the Kindle's script fonts, under the same names.
         system_fonts: Some(repo.join("assets/fonts/sim-scripts")),
         script_fonts: Some(repo.join("assets/font-packs/scripts")),
