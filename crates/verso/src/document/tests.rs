@@ -306,16 +306,38 @@ fn clean_label_is_idempotent_and_well_formed() {
 }
 
 #[test]
-fn font_packs_are_scanned_only_in_their_folder() {
+fn font_subfolders_register_from_packs_and_user_families() {
     let tmp = tempfile::tempdir().unwrap();
     let (verso, user) = (tmp.path().join("verso/fonts"), tmp.path().join("fonts"));
-    for dir in [verso.join("serif"), verso.join("sans"), user.join("mine")] {
+    for dir in [verso.join("serif"), verso.join("sans"), user.join("NV Bitter"), user.join("Libron")]
+        .into_iter()
+        .chain([user.join("Source Serif 4"), user.join(".NV Jost"), user.join("Noto Serif")])
+    {
         std::fs::create_dir_all(dir).unwrap();
     }
     std::fs::write(verso.join("Literata-Regular.ttf"), b"").unwrap();
-    let dirs = with_font_packs(&[verso.clone(), user.clone()], Some(&verso));
-    assert_eq!(dirs, [verso.clone(), verso.join("sans"), verso.join("serif"), user.clone()]);
-    assert_eq!(with_font_packs(&[verso.clone(), user.clone()], None), [verso, user]);
+    std::fs::write(verso.join("serif/Libron-Regular.ttf"), b"").unwrap();
+    std::fs::write(verso.join("serif/SourceSerif4-Bold.ttf"), b"").unwrap();
+    std::fs::write(verso.join("sans/NotoSerif-LICENSE.txt"), b"").unwrap();
+    // A pack's font families stay out of the user's folders, but its license files
+    // don't; a hidden folder is still downloading.
+    let dirs = with_font_packs(&[verso.clone(), user.clone()], Some(&verso), Some(&user));
+    assert_eq!(
+        dirs,
+        [
+            verso.clone(),
+            verso.join("sans"),
+            verso.join("serif"),
+            user.clone(),
+            user.join("NV Bitter"),
+            user.join("Noto Serif")
+        ]
+    );
+    assert_eq!(
+        with_font_packs(&[verso.clone(), user.clone()], Some(&verso), None),
+        [verso.clone(), verso.join("sans"), verso.join("serif"), user.clone()]
+    );
+    assert_eq!(with_font_packs(&[verso.clone(), user.clone()], None, None), [verso, user]);
 }
 
 /// Uses the redistributable fixture; private books are exercised on device.

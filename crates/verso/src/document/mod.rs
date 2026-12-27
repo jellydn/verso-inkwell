@@ -902,7 +902,9 @@ impl Paths {
         let device = crate::platform::storage::paths();
         let font_dirs = match std::env::var("VERSO_FONT_DIRS") {
             Ok(v) => v.split(':').filter(|s| !s.is_empty()).map(PathBuf::from).collect(),
-            Err(_) => with_font_packs(&device.font_dirs, device.font_packs.as_deref()),
+            Err(_) => {
+                with_font_packs(&device.font_dirs, device.font_packs.as_deref(), device.user_font_folders.as_deref())
+            }
         };
         let mut p = Self {
             engine_data: device.engine_data.clone(),
@@ -921,20 +923,41 @@ impl Paths {
 }
 
 /// `dirs` with each subfolder of `packs` (sorted) right after it, so
-/// installed font packs register.
-fn with_font_packs(dirs: &[PathBuf], packs: Option<&std::path::Path>) -> Vec<PathBuf> {
+/// installed font packs register, and each subfolder of `user` that isn't
+/// hidden (a download in progress) and isn't a family a pack has.
+fn with_font_packs(dirs: &[PathBuf], packs: Option<&std::path::Path>, user: Option<&std::path::Path>) -> Vec<PathBuf> {
+    let entries = |dir: &std::path::Path| -> Vec<PathBuf> {
+        let mut paths: Vec<PathBuf> =
+            std::fs::read_dir(dir).into_iter().flatten().filter_map(|e| e.ok().map(|e| e.path())).collect();
+        paths.sort();
+        paths
+    };
+    let subfolders = |dir: &std::path::Path| entries(dir).into_iter().filter(|p| p.is_dir()).collect::<Vec<_>>();
+    // `Source Serif 4` and `SourceSerif4-Regular.ttf` are one family.
+    let family = |name: &str| name.chars().filter(char::is_ascii_alphanumeric).collect::<String>().to_ascii_lowercase();
+    let name = |p: &std::path::Path| p.file_name().unwrap_or_default().to_string_lossy().into_owned();
     let mut out = Vec::new();
     for dir in dirs {
         out.push(dir.clone());
         if Some(dir.as_path()) == packs {
-            let mut subs: Vec<PathBuf> = std::fs::read_dir(dir)
-                .into_iter()
-                .flatten()
-                .filter_map(|e| e.ok().map(|e| e.path()))
-                .filter(|p| p.is_dir())
+            out.extend(subfolders(dir));
+        } else if Some(dir.as_path()) == user {
+            let packed: std::collections::HashSet<String> = packs
+                .map(subfolders)
+                .unwrap_or_default()
+                .iter()
+                .flat_map(|pack| entries(pack))
+                // Only font files: packs also ship `NotoSerif-LICENSE.txt` for families they don't register.
+                .filter(|file| {
+                    file.extension()
+                        .is_some_and(|ext| ext.eq_ignore_ascii_case("ttf") || ext.eq_ignore_ascii_case("otf"))
+                })
+                .map(|file| family(name(&file).split('-').next().unwrap_or_default()))
                 .collect();
-            subs.sort();
-            out.extend(subs);
+            out.extend(subfolders(dir).into_iter().filter(|sub| {
+                let sub = name(sub);
+                !sub.starts_with('.') && !packed.contains(&family(&sub))
+            }));
         }
     }
     out
