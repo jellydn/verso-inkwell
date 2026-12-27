@@ -947,6 +947,11 @@ fn with_font_packs(dirs: &[PathBuf], packs: Option<&std::path::Path>, user: Opti
                 .unwrap_or_default()
                 .iter()
                 .flat_map(|pack| entries(pack))
+                // Only font files: packs also ship `NotoSerif-LICENSE.txt` for families they don't register.
+                .filter(|file| {
+                    file.extension()
+                        .is_some_and(|ext| ext.eq_ignore_ascii_case("ttf") || ext.eq_ignore_ascii_case("otf"))
+                })
                 .map(|file| family(name(&file).split('-').next().unwrap_or_default()))
                 .collect();
             out.extend(subfolders(dir).into_iter().filter(|sub| {

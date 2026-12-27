@@ -311,16 +311,28 @@ fn font_subfolders_register_from_packs_and_user_families() {
     let (verso, user) = (tmp.path().join("verso/fonts"), tmp.path().join("fonts"));
     for dir in [verso.join("serif"), verso.join("sans"), user.join("NV Bitter"), user.join("Libron")]
         .into_iter()
-        .chain([user.join("Source Serif 4"), user.join(".NV Jost")])
+        .chain([user.join("Source Serif 4"), user.join(".NV Jost"), user.join("Noto Serif")])
     {
         std::fs::create_dir_all(dir).unwrap();
     }
     std::fs::write(verso.join("Literata-Regular.ttf"), b"").unwrap();
     std::fs::write(verso.join("serif/Libron-Regular.ttf"), b"").unwrap();
     std::fs::write(verso.join("serif/SourceSerif4-Bold.ttf"), b"").unwrap();
-    // A pack's families stay out of the user's folders; a hidden one is still downloading.
+    std::fs::write(verso.join("sans/NotoSerif-LICENSE.txt"), b"").unwrap();
+    // A pack's font families stay out of the user's folders, but its license files
+    // don't; a hidden folder is still downloading.
     let dirs = with_font_packs(&[verso.clone(), user.clone()], Some(&verso), Some(&user));
-    assert_eq!(dirs, [verso.clone(), verso.join("sans"), verso.join("serif"), user.clone(), user.join("NV Bitter")]);
+    assert_eq!(
+        dirs,
+        [
+            verso.clone(),
+            verso.join("sans"),
+            verso.join("serif"),
+            user.clone(),
+            user.join("NV Bitter"),
+            user.join("Noto Serif")
+        ]
+    );
     assert_eq!(
         with_font_packs(&[verso.clone(), user.clone()], Some(&verso), None),
         [verso.clone(), verso.join("sans"), verso.join("serif"), user.clone()]
