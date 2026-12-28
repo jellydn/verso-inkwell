@@ -602,8 +602,11 @@ fn reader_storyteller_sync_pulls_offers_accepts_pushes_401_and_sign_out() {
         assert!(Instant::now() < deadline, "timed out waiting for sign_out");
         std::thread::sleep(Duration::from_millis(10));
     }
-    assert!(!storyteller.sync_status().unwrap().auth_paused);
-    assert!(storyteller.sync_offers().unwrap().is_empty());
+    // The answer comes first: the sync thread publishes the cleared status after it.
+    while storyteller.sync_status().unwrap().auth_paused || !storyteller.sync_offers().unwrap().is_empty() {
+        assert!(Instant::now() < deadline, "timed out waiting for sign_out to clear the sync status");
+        std::thread::sleep(Duration::from_millis(10));
+    }
     assert_eq!(storyteller.setup().unwrap().server_id, None);
 
     session.close_book().unwrap();
