@@ -380,7 +380,7 @@ impl Default for Settings {
             sleep_cover_fit: SleepFit::Fit,
             sleep_background: SleepBackground::default(),
             sleep_cover_background: SleepBackground::Black,
-            sleep_after_minutes: 15,
+            sleep_after_minutes: Settings::SLEEP_AFTER_DEFAULT,
             drawer_tiles: DRAWER_TILES.to_vec(),
             daily_reading_goal_mins: 0,
             daily_goal_kind: GoalKind::default(),
@@ -402,6 +402,13 @@ impl Settings {
     pub const PAGE_CHARS_MIN: u32 = 500;
     pub const PAGE_CHARS_MAX: u32 = 5_000;
     pub const PAGE_CHARS_STEP: u32 = 100;
+    /// Sleep after's choices, in minutes (`sleep_after_minutes`).
+    pub const SLEEP_AFTER_MINUTES: [u16; 5] = [5, 10, 15, 30, 60];
+    pub const SLEEP_AFTER_DEFAULT: u16 = 15;
+    /// How long without a touch or a page key before Verso sleeps.
+    pub fn sleep_after(&self) -> std::time::Duration {
+        std::time::Duration::from_secs(u64::from(self.sleep_after_minutes) * 60)
+    }
     /// Shows the interface in `code` and adds that language's keyboard
     /// layout when Verso has one. Never removes a layout.
     pub fn set_language(&mut self, code: &str) {
@@ -460,6 +467,10 @@ impl Settings {
         }
         self.typography.normalize();
         self.dictionary_size_pt = self.dictionary_size_pt.map(|pt| Self::DICTIONARY_SIZE.clamp(pt));
+        // A hand-edited 0 would sleep again right after each wake.
+        if !Self::SLEEP_AFTER_MINUTES.contains(&self.sleep_after_minutes) {
+            self.sleep_after_minutes = Self::SLEEP_AFTER_DEFAULT;
+        }
         if !FolderPreview::OFFERED.contains(&self.folder_preview) {
             self.folder_preview = FolderPreview::default();
         }
@@ -819,6 +830,15 @@ mod tests {
             crate::app_store::Store::at(dir.path().to_path_buf()).update_settings(|_| {})?;
             let written = std::fs::read_to_string(&path)?;
             assert_eq!(parse(&written)?, saved);
+        }
+        Ok(())
+    }
+    #[test]
+    fn a_saved_sleep_after_outside_the_choices_reads_as_the_default() -> Result<()> {
+        for (saved, read) in [(0, 15), (7, 15), (30, 30)] {
+            let mut s: Settings = serde_json::from_str(&format!(r#"{{"sleep_after_minutes":{saved}}}"#))?;
+            s.normalize();
+            assert_eq!(s.sleep_after(), std::time::Duration::from_secs(read * 60), "saved {saved}");
         }
         Ok(())
     }

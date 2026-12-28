@@ -935,7 +935,7 @@ fn creators(meta: &Node) -> Vec<super::Creator> {
 }
 
 /// Whether a description shows any text once its markup is left out.
-fn has_text(description: &str) -> bool {
+pub(super) fn has_text(description: &str) -> bool {
     let mut tag = false;
     description.chars().any(|c| {
         match c {

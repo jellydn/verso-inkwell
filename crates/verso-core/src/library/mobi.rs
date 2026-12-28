@@ -180,7 +180,7 @@ pub fn read_metadata(path: &Path) -> Result<Metadata> {
     for subject in header.all(105) {
         super::push_subject(&mut m.subjects, &subject);
     }
-    m.synopsis = Some(!strip_html(&header.first(103)).is_empty());
+    m.synopsis = Some(super::epub::has_text(&header.first(103)));
     m.cover = [201, 202]
         .into_iter()
         .filter_map(|kind| header.image(kind))
@@ -200,11 +200,12 @@ pub fn read(path: &Path) -> Result<Metadata> {
     Ok(metadata)
 }
 
-/// The description (EXTH 103) as plain text; `None` when it has none.
+/// The description (EXTH 103) as written, often HTML, like an EPUB's
+/// (`epub::synopsis`); `None` when it has no text.
 pub fn synopsis(path: &Path) -> Result<Option<String>> {
     let header = Header::read(&mut Database::open(path)?)?;
-    let text = strip_html(&header.first(103));
-    Ok((!text.is_empty()).then_some(text))
+    let description = header.first(103);
+    Ok(super::epub::has_text(&description).then(|| description.trim().to_owned()))
 }
 
 /// The image record `id` (`Metadata::cover`), refusing one over `limit` bytes.
@@ -313,9 +314,11 @@ fn palmdoc(input: &[u8], out: &mut Vec<u8>) -> Result<()> {
     Ok(())
 }
 
-/// The text of a piece of HTML: every tag a word break, the content of
+/// The text of a book's HTML for language detection: every tag a word break, the content of
 /// `head`, `style` and `script` dropped, entities other than `&amp;`, `&lt;`,
-/// `&gt;` and `&quot;` read as spaces, and whitespace collapsed.
+/// `&gt;` and `&quot;` read as spaces, and whitespace collapsed. Not
+/// `dictionary::html_blocks`: a sample ends where its last record does, often
+/// mid-tag, and only its words matter.
 fn strip_html(html: &str) -> String {
     let mut text = String::with_capacity(html.len());
     let mut rest = html;
@@ -424,7 +427,7 @@ mod tests {
         );
         assert_eq!((m.cover.as_deref(), m.synopsis, m.drm_protected), (Some("2"), Some(true), false));
         assert_eq!(cover(&path, "2", 1024).unwrap(), b"\x89PNG cover");
-        assert_eq!(synopsis(&path).unwrap().as_deref(), Some("Two friends & a picnic ."));
+        assert_eq!(synopsis(&path).unwrap().as_deref(), Some("<p>Two friends &amp; a <b>picnic</b>.</p>"));
     }
 
     #[test]
