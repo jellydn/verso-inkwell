@@ -321,6 +321,19 @@ impl Library {
             // Before the snapshot: the jobs publish a change before they report
             // it, so the index left here holds every change these events report.
             let reported = self.bridge.drain();
+            // At once: a later unwind would drop these notices, and a dead
+            // worker restarts only once its death is reported.
+            for event in &reported {
+                match event {
+                    LibraryEvent::WorkerGone { worker: LibraryWorker::Job } => {
+                        // Here, not at the restart: the request that restarts it may be a cover's.
+                        self.covers.lock_unpoisoned().clear();
+                        self.jobs.reported();
+                    }
+                    LibraryEvent::WorkerGone { worker: LibraryWorker::Import } => self.import_jobs.reported(),
+                    _ => {}
+                }
+            }
             let mut events = Vec::new();
             {
                 let mut state = self.state.lock_unpoisoned();
@@ -372,18 +385,9 @@ impl Library {
                 events.push(LibraryEvent::Home { home });
             }
             events.extend(reported);
-            for event in &events {
-                match event {
-                    LibraryEvent::WorkerGone { worker: LibraryWorker::Job } => {
-                        // Here, not at the restart: the request that restarts it may be a cover's.
-                        self.covers.lock_unpoisoned().clear();
-                        self.jobs.reported();
-                    }
-                    LibraryEvent::WorkerGone { worker: LibraryWorker::Import } => self.import_jobs.reported(),
-                    // Whoever has the book open or listed looks again.
-                    LibraryEvent::Deleted { .. } => self.waker.wake(dirty::ALL),
-                    _ => {}
-                }
+            // Whoever has the book open or listed looks again.
+            if events.iter().any(|event| matches!(event, LibraryEvent::Deleted { .. })) {
+                self.waker.wake(dirty::ALL);
             }
             if while_reading {
                 for event in &mut events {
