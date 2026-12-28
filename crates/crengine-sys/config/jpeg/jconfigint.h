@@ -29,4 +29,8 @@
 #undef WITH_SIMD
 #if BITS_IN_JSAMPLE == 8
 #define D_ARITH_CODING_SUPPORTED 1
+#ifdef VERSO_JPEG_NEON
+#define WITH_SIMD 1
+#define SIMD_ARCHITECTURE  ARM64
+#endif
 #endif

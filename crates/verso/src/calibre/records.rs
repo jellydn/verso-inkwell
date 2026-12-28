@@ -42,7 +42,7 @@ pub struct Record {
     /// next [`Records::prune`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub identity: Option<Identity>,
-    /// Calibre's metadata, without its thumbnail (`session::strip`).
+    /// Calibre's metadata, without its bulk (`session::strip`).
     pub metadata: Value,
 }
 
@@ -96,11 +96,11 @@ impl Records {
     /// The saved records, or none yet. One that can't be read is an error:
     /// saving over it would lose what calibre knows.
     pub fn load(path: &Path) -> anyhow::Result<Self> {
-        Ok(crate::store::read_to_edit(path)?.unwrap_or_default())
+        Ok(verso_core::store::read_to_edit(path)?.unwrap_or_default())
     }
 
     pub fn save(&self, path: &Path) -> anyhow::Result<()> {
-        crate::store::atomic_bytes(path, &serde_json::to_vec_pretty(self)?)
+        verso_core::store::atomic_bytes(path, &serde_json::to_vec(self)?)
     }
 
     /// Drops the records whose file is gone or [`Record::replaced`], and

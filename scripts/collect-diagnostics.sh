@@ -242,6 +242,7 @@ kobo_model() {
         m[393]="Kobo Clara Colour (2024)"; m[389]="Kobo Elipsa 2E (2023)"
         m[388]="Kobo Libra 2 (2021)"; m[386]="Kobo Clara 2E (2022)"; m[376]="Kobo Clara HD (2018)"
         m[377]=m[380]="Kobo Forma (2018)"; m[384]="Kobo Libra H2O (2019)"; m[382]="Kobo Nia (2020)"
+        m[383]="Kobo Sage (2021)"; m[387]="Kobo Elipsa (2021)"
     }
     NR == 1 {
         gsub(/[^[:print:]]/, "")
@@ -360,15 +361,15 @@ report() {
     fi
 
     # The motion sensor's driver settings (Oasis: bma2x2, bma_interrupt;
-    # Scribe 2: bma4xy_acc, bma4xy_feature):
+    # Scribe 2: bma4xy_acc, bma4xy_feature; Scribe 2022: kx132-accel):
     # every attribute's name, and the values of those that only read state.
-    section 'Motion sensor attributes (bma* input devices, read only)'
+    section 'Motion sensor attributes (bma* and kx1* input devices, read only)'
     found=no
     for input in /sys/class/input/input[0-9]*; do
         [ -d "$input" ] || continue
         name=$(awk 'NR == 1 { gsub(/[^[:print:]]/, ""); print substr($0, 1, 64) }' "$input/name" 2>/dev/null)
         case $name in
-            bma*) ;;
+            bma* | kx1*) ;;
             *) continue ;;
         esac
         found=yes
@@ -391,7 +392,7 @@ report() {
             done
         done
     done
-    [ "$found" = yes ] || printf '%s\n' '[no bma* input devices found]'
+    [ "$found" = yes ] || printf '%s\n' '[no bma* or kx1* input devices found]'
 
     section 'Backlight and LED interfaces (LEDs may be status lights)'
     found=no

@@ -120,8 +120,9 @@ mod crash {
             }
             let mut n = 0usize;
             while n < max_len {
+                // `c_char` is signed on x86 and unsigned on ARM, so read it as a byte.
                 // SAFETY: caller passes a valid NUL-terminated C string from `dladdr`.
-                let b = unsafe { *p.add(n) as u8 };
+                let b = unsafe { *p.cast::<u8>().add(n) };
                 if b == 0 {
                     break;
                 }

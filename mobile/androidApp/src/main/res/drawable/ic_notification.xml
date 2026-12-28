@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The launcher icon's book, as the system wants it: white on nothing. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="56"
+    android:viewportHeight="56">
+    <group
+        android:translateX="-26"
+        android:translateY="-26">
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M30,34h20c4,0 8,2 8,6v34c-2,-2 -5,-3 -8,-3h-20zM78,34h-8c-1,0 -2,0 -3,1v36c1,-1 2,-2 3,-2h8z" />
+    </group>
+</vector>

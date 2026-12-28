@@ -43,11 +43,17 @@ void vm_empty_store(vm_ctx *ctx);
  * 96 dpi when they don't say. VM_PASSWORD for a password-protected PDF, which
  * is not opened; VM_ERROR for a document with no pages. */
 int vm_open(vm_ctx *ctx, const char *path, vm_doc **out);
+/* vm_open for a file given by descriptor, for books Verso has no path to.
+ * Always takes ownership of fd; its offset may move but is never relied on.
+ * name is the file's own name. */
+int vm_open_fd(vm_ctx *ctx, int fd, const char *name, vm_doc **out);
 void vm_doc_drop(vm_ctx *ctx, vm_doc *doc);
 
 int vm_page_count(vm_ctx *ctx, vm_doc *doc, int *count);
 /* The page's size in points, after its rotation and crop box: the page spans
- * (0, 0)-(width, height) in the coordinates the other calls use. */
+ * (0, 0)-(width, height) in the coordinates the other calls use. The page
+ * stays loaded for a vm_render of it, until that, another page's size or
+ * drawing, or vm_doc_drop. */
 int vm_page_size(vm_ctx *ctx, vm_doc *doc, int page, float *width, float *height);
 
 /* Renders page "page" scaled by "scale" (pixels per point) into samples: the
@@ -96,6 +102,8 @@ int vm_search(vm_ctx *ctx, vm_doc *doc, int page, const char *needle, float *qua
  * has no such entry or it is larger than limit bytes. */
 int vm_archive_entry(vm_ctx *ctx, const char *path, const char *name, size_t limit, unsigned char **data,
                      size_t *len);
+/* vm_archive_entry for an archive given by descriptor, as vm_open_fd. */
+int vm_archive_entry_fd(vm_ctx *ctx, int fd, const char *name, size_t limit, unsigned char **data, size_t *len);
 
 /* The pixel size of the last WebP image decoded on this thread (0 x 0 if
  * none), to check that small pages decode scaled down. For tests. */

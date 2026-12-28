@@ -9,15 +9,15 @@
 //! lying loose in the storage root ([`loose_books`]), which no top-level
 //! folder holds. Text files count only when the library would list them
 //! ([`TextFiles`]), which stats them.
-use super::collections::normalize;
-use super::format::{BookFormat, TextFiles};
-use crate::annotations::lua;
-use crate::platform::Waker;
 use crate::platform::storage::on_storage;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver};
+use verso_core::annotations::lua;
+use verso_core::device::Waker;
+use verso_core::library::collections::normalize;
+use verso_core::library::format::{BookFormat, TextFiles};
 
 /// Counting stops here ("1,000+ books").
 pub const COUNT_CAP: usize = 1000;
@@ -49,7 +49,7 @@ pub struct Sources {
     /// Listed even without books: the saved list.
     pub fixed: Vec<PathBuf>,
     /// The storage root whose top-level folders are walked
-    /// (`store::storage_root`); None discovers nothing (`VERSO_BOOKS`).
+    /// (`DevicePaths::storage`); None discovers nothing (`VERSO_BOOKS`).
     pub root: Option<PathBuf>,
     /// KOReader's `settings.reader.lua`.
     pub koreader_settings: Option<PathBuf>,
@@ -302,7 +302,9 @@ mod tests {
         }
         std::fs::create_dir_all(root.join("Empty"))?;
         // Loose in the root: a book, a hidden one, and a file that isn't one.
-        for name in ["Loose.epub", ".Hidden.epub", "notes.docx", "todo.txt"] {
+        // The audiobook never counts, even in a workspace build that knows
+        // the format: the e-reader doesn't set `allow_audio`.
+        for name in ["Loose.epub", ".Hidden.epub", "notes.docx", "todo.txt", "Loose.m4b"] {
             std::fs::write(root.join(name), b"")?;
         }
         std::fs::write(root.join("Loose novel.txt"), &big)?;

@@ -2,6 +2,23 @@
 
 This fork, [jellydn/verso-inkwell](https://github.com/jellydn/verso-inkwell), is [ShaderCompilation/Verso](https://github.com/ShaderCompilation/Verso) with support for a Kindle without Amazon's powerd, such as a Kindle running the [Inkwell](https://github.com/pragyaangaur/inkwell) home screen. Upstream keeps this out of tree ([#118](https://github.com/ShaderCompilation/Verso/pull/118)), so the fork merges upstream `master` as it moves, and this file records each sync and every change that differs from upstream.
 
+## [2026-12-28] - Sync with upstream
+
+### Base
+Upstream Verso 0.6.8 (Android 1.0.0), ShaderCompilation/Verso@549b5542 ("CI: remove duplicate save-if key in kindle job"), 574 commits after the last base.
+
+### Upstream changes
+- The library, document engine, core `Store` and settings paths moved into the new `verso-core` crate. The app's device store is now `app_store`.
+- An Android app (`crates/verso-mobile`, `mobile/`), audiobooks and readalouds, Storyteller sync, and typed intake errors.
+
+### Conflicts
+- `verso/src/library/mod.rs`, `verso/src/document/mod.rs`: upstream left only app modules here. Took upstream's files and moved the MOBI dispatch, `library/mobi.rs` and the user font folder scan into `verso-core`.
+- `verso-core/src/store.rs`: took upstream's. `own_sleep` and the no-wifid Wi-Fi rule moved to `verso/src/app_store.rs`.
+- `verso-core/src/library/intake.rs`: kept upstream's `metadata` and `metadata_from_reader` and added MOBI to both. The MOBI sniff error is now `InvalidFormat::Mobi`.
+- `verso-core/src/document/thread.rs`: kept upstream's skip of the EPUB DRM check for a verified file. A MOBI is always checked.
+- `screens/catalog/sheet.rs`, `screens/mod.rs`: MOBI ranks after FB2 and before Audio; `Action::SleepAfter` stays next to upstream's `app_store::AutoRotate`.
+- `user_font_folders` is now a field of `verso_core::paths::CorePaths`, set from the Kindle's device paths.
+
 ## [2026-12] - Kindle without powerd
 
 ### Base
@@ -12,8 +29,8 @@ Upstream Verso 0.6.8, ShaderCompilation/Verso@b788d6cd ("Mark the Kindle Scribe 
 - **Runs without powerd** (`platform/kindle/own_sleep.rs`). When `lipc-wait-event` is not on `PATH`, the Kindle backend starts no lipc listeners and runs the Kobo sleep machine from the power button devices. A press that both PW4 devices report counts once, a hold suspends (the home screen owns power-off), and every resume wakes. It suspends with `mem`, turns the frontlight off before and on after through sysfs with a PW4 table measured in the stock UI, and keeps the awake state in memory. USB reads as unplugged.
 - **Wi-Fi survives a sleep.** Where the home screen has a `wlan` script (Inkwell's `/usr/local/bin/wlan`), Verso runs `wlan down` before each suspend and `wlan up` after it, because the PW4's Broadcom driver does not survive a suspend while loaded. A `down` that fails skips that suspend.
 - **Wi-Fi is read from `wlan0`** (`platform/wifi/mod.rs`). There is no wifid, so Wi-Fi reads as on while `wlan0` is up. Verso never switches it; the home screen's Wi-Fi app does.
-- **MOBI books** (`library/mobi.rs`). The library lists `.mobi` files, with title, authors, language, description, subjects and cover read from the EXTH records, and crengine opens them. A DRM-protected MOBI shows the DRM notice. Language detection samples PalmDOC text. Web uploads accept MOBI; OPDS catalogues still offer only the formats they did. AZW3 and KFX are still unsupported. Refs ShaderCompilation/Verso#150.
-- **Fonts in subfolders of `/mnt/us/fonts`** (`document/mod.rs`, `platform/storage.rs`). On the Kindle, Verso also registers the fonts in each folder directly inside `/mnt/us/fonts`, one family per folder, which is how Inkwell's Books saves its Get fonts downloads (Google Fonts and ebook-fonts' Core set). Hidden folders (a download in progress) and a folder named like a family a Downloads pack has, such as `Libron`, are skipped. Upstream reads only the files directly in `/mnt/us/fonts`. Adding or removing such a folder lays books out again once.
+- **MOBI books** (`verso-core/src/library/mobi.rs`). The library lists `.mobi` files, with title, authors, language, description, subjects and cover read from the EXTH records, and crengine opens them. A DRM-protected MOBI shows the DRM notice. Language detection samples PalmDOC text. Web uploads accept MOBI; OPDS catalogues still offer only the formats they did. AZW3 and KFX are still unsupported. Refs ShaderCompilation/Verso#150.
+- **Fonts in subfolders of `/mnt/us/fonts`** (`verso-core/src/document/mod.rs`, `platform/storage.rs`). On the Kindle, Verso also registers the fonts in each folder directly inside `/mnt/us/fonts`, one family per folder, which is how Inkwell's Books saves its Get fonts downloads (Google Fonts and ebook-fonts' Core set). Hidden folders (a download in progress) and a folder named like a family a Downloads pack has, such as `Libron`, are skipped. Upstream reads only the files directly in `/mnt/us/fonts`. Adding or removing such a folder lays books out again once.
 - **Settings → Display → Sleep after**: 5, 10, 15, 30 or 60 minutes, 15 by default. Shown only where Verso runs sleep itself.
 
 ### Tested

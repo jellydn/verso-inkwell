@@ -32,8 +32,9 @@ env:
 jobs:
   mirror:
     name: Upload to R2
-    # Pre-releases (scripts/release.sh --prerelease) stay on GitHub only.
-    if: github.event_name != 'release' || !github.event.release.prerelease
+    # Pre-releases (scripts/release.sh --prerelease) and the Android app's
+    # releases (scripts/release-android.sh) stay on GitHub only.
+    if: github.event_name != 'release' || !(github.event.release.prerelease || startsWith(github.event.release.tag_name, 'android-'))
     runs-on: ubuntu-latest
     env:
       TAG: ${{ inputs.tag || github.event.release.tag_name }}

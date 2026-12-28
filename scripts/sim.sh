@@ -20,7 +20,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
-DEVICES="basic-167 basic-300 pw5 pw6 oasis3 colorsoft scribe clara-bw clara-colour libra-colour forma libra-2 elipsa-2e"
+DEVICES="basic-167 basic-300 pw5 pw6 oasis3 colorsoft scribe clara-bw clara-colour libra-colour forma libra-2 elipsa-2e nia"
 
 usage() {
     sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'

@@ -8,7 +8,10 @@ the theme's millimetre sizes, so the same scenes play on every preset.
 
     python3 scripts/capture-devices.py                   # everything
     python3 scripts/capture-devices.py home menu         # some screens
-    DEVICES=basic-167 python3 scripts/capture-devices.py # some devices
+    DEVICES=basic-167,nia python3 scripts/capture-devices.py # some devices
+
+The default devices are the Kindle ones: most Kobo screens are the same size
+as one of them. Name a Kobo preset in DEVICES to check it.
 """
 import os
 import shutil
@@ -113,7 +116,7 @@ def scenes(s):
 
 def main():
     only = set(sys.argv[1:])
-    devices = os.environ.get('DEVICES', ','.join(sim.DEVICES)).split(',')
+    devices = os.environ.get('DEVICES', 'basic-167,basic-300,pw6,colorsoft,scribe').split(',')
     books = {'all': sim.books(OUT / 'books', *(p.name for p in sim.FIXTURES.glob('*.epub'))),
              'one': sim.books(OUT / 'book', 'selection.epub')}
     dictionaries = OUT / 'dictionaries'

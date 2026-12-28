@@ -43,10 +43,11 @@ use super::power::{Hal, Link};
 use super::remote::{self, Gate};
 use super::touch::Mapping;
 use super::{
-    Battery, DeviceInfo, DeviceModel, Event, FrameCheck, Frontlight, KeyFrom, Orientation, PageButtons, Platform,
-    StartupLight, Unsupported, Update, Waker,
+    DeviceInfo, DeviceModel, Event, FrameCheck, Frontlight, KeyFrom, Orientation, PageButtons, Platform, StartupLight,
+    Unsupported, Update,
 };
 use crate::gfx::Canvas;
+use verso_core::device::{Battery, Waker};
 
 pub struct Kindle {
     info: DeviceInfo,
@@ -288,9 +289,9 @@ impl Kindle {
             None => format!("model: not in the profile table, {} (untested), light: {}", model.name, lights.describe()),
         };
         let color = if display.session.has_color_panel && display.session.bpp == 32 {
-            crate::gfx::ColorMode::Color32
+            verso_core::gfx::ColorMode::Color32
         } else {
-            crate::gfx::ColorMode::Gray8
+            verso_core::gfx::ColorMode::Gray8
         };
         let info = DeviceInfo {
             name: display.name.clone(),
@@ -1082,6 +1083,7 @@ impl Listener {
     /// lives as long as the listener (never a short-lived one). `level` says
     /// how to log each line. `stopped` is sent, and its note logged, if the
     /// child ends or can't start.
+    #[allow(clippy::too_many_arguments)]
     fn start<T: Send + 'static>(
         thread: &str,
         publisher: &'static str,

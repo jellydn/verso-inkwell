@@ -197,8 +197,9 @@ pub const PROFILES: &[Profile] = &[
     },
 ];
 
-/// sunxi (Allwinner B300) boards, the Sage (383) and the Elipsa (387): a
-/// separate ION/disp2 display path Verso doesn't have.
+/// sunxi (Allwinner B300) boards, the Sage (383) and the Elipsa (387).
+/// FBInk drives their separate ION/disp2 display path, but Verso's refresh
+/// and sleep rules are untested on it.
 const SUNXI: &[u16] = &[383, 387];
 
 /// The models before 2018: Touch A/B/C (300, 310, 320), Glo (330), Mini
@@ -236,7 +237,7 @@ pub fn refusal(id: u16, sunxi: bool) -> Option<String> {
     let board = board(id);
     let name = device_name(id);
     if sunxi || SUNXI.contains(&board) {
-        Some(format!("its Allwinner display needs a driver Verso doesn't have (device id {id})."))
+        Some(format!("its Allwinner display hasn't been tested with Verso (device id {id})."))
     } else if PRE_2018.contains(&board) {
         Some(format!("Verso needs a {name} from 2018 or later (device id {id})."))
     } else {

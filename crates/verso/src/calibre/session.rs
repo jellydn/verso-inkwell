@@ -81,8 +81,10 @@ pub trait Device {
     /// What calibre last stored about this device (`{}` the first time).
     fn device_info(&self) -> Value;
     fn set_device_info(&mut self, info: Value);
-    /// The full metadata of every book from calibre, each with its `lpath`.
-    fn books(&mut self) -> Vec<Value>;
+    /// The `lpath` of every book from calibre.
+    fn books(&mut self) -> Vec<String>;
+    /// A listed book's metadata, with its `lpath`.
+    fn book(&self, lpath: &str) -> Option<Value>;
     /// Starts receiving a book: where to write it and its final `lpath`, or
     /// why it can't be received.
     fn begin(&mut self, book: &Incoming) -> Result<(Self::Part, String), String>;
@@ -118,12 +120,16 @@ pub fn run<S: Stream, D: Device>(conn: &mut Conn<S>, device: &mut D) -> io::Resu
     }
 }
 
-/// Removes what Verso never needs from calibre's metadata: the cover
-/// thumbnail (tens of kilobytes per book) and calibre's own sort helper.
+/// Removes the bulk of calibre's metadata, which Verso never needs and which
+/// adds up over thousands of books: the cover thumbnail (tens of kilobytes),
+/// the custom columns and the description, and calibre's own sort helper.
+/// Calibre tells a changed book by its `uuid` and `last_modified`, not by
+/// these.
 pub fn strip(mut metadata: Value) -> Value {
     if let Some(map) = metadata.as_object_mut() {
-        map.remove("thumbnail");
-        map.remove("_series_sort_");
+        for key in ["thumbnail", "user_metadata", "comments", "_series_sort_"] {
+            map.remove(key);
+        }
     }
     metadata
 }
@@ -135,8 +141,8 @@ fn text(value: &Value, key: &str) -> String {
 struct Session<'a, S, D> {
     conn: &'a mut Conn<S>,
     device: &'a mut D,
-    /// The books as last listed to calibre, indexed by `priKey`.
-    listed: Vec<Value>,
+    /// The `lpath`s as last listed to calibre, indexed by `priKey`.
+    listed: Vec<String>,
     /// Calibre's library name, from the handshake, until it is reported
     /// as connected.
     library: Option<String>,
@@ -269,9 +275,9 @@ impl<S: Stream, D: Device> Session<'_, S, D> {
         self.listed = self.device.books();
         self.ok(json!({ "count": self.listed.len(), "willStream": true, "willScan": true }))?;
         for index in 0..self.listed.len() {
-            let book = &self.listed[index];
+            let lpath = &self.listed[index];
+            let book = self.device.book(lpath).unwrap_or_else(|| json!({}));
             let record = if cached {
-                let lpath = text(book, "lpath");
                 let extension = lpath.rsplit_once('.').map(|(_, ext)| ext.to_owned()).unwrap_or_default();
                 json!({
                     "priKey": index,
@@ -281,7 +287,7 @@ impl<S: Stream, D: Device> Session<'_, S, D> {
                     "extension": extension,
                 })
             } else {
-                book.clone()
+                book
             };
             self.ok(record)?;
         }
@@ -320,7 +326,8 @@ impl<S: Stream, D: Device> Session<'_, S, D> {
     }
 
     fn send_listed(&mut self, key: u64) -> io::Result<()> {
-        let book = usize::try_from(key).ok().and_then(|index| self.listed.get(index)).cloned();
+        let lpath = usize::try_from(key).ok().and_then(|index| self.listed.get(index));
+        let book = lpath.and_then(|lpath| self.device.book(lpath));
         // Calibre reads exactly one OK per key; an empty one it skips.
         self.ok(book.unwrap_or_else(|| json!({})))
     }

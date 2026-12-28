@@ -1,4 +1,4 @@
-//! The motion sensor (Oasis line, Scribe 2): finding it, and turning its
+//! The motion sensor (Oasis line, Scribes): finding it, and turning its
 //! orientation interrupts into screen turns for auto-rotate.
 //!
 //! Detection reads sysfs only (`/sys/class/input/event*/device/`), so the
@@ -6,15 +6,17 @@
 //! list and report `ABS_X`, `ABS_Y` and `ABS_Z` without multitouch axes
 //! (the touchscreen and the light sensor `max44009_als` report `EV_ABS`
 //! too), and its interrupt device must report `ABS_PRESSURE`, which is what
-//! auto-rotate reads.
+//! auto-rotate reads. The 2022 Scribe's Kionix `kx132-accel` is both devices
+//! in one, so its name is on both lists.
 //!
 //! The Bosch driver's interrupt device (`bma_interrupt`) sends the chip's
 //! own orientation as `ABS_PRESSURE`: 15 plus a 3-bit status (bits 0–1 the
 //! direction, bit 2 face down), one event per turn. The Scribe 2's
-//! `bma4xy_feature` is taken to send the same codes: KOReader reads every
-//! Scribe and the Oasis 2 and 3 with one table. The chip blocks turns near
-//! flat and on jolts and adds hysteresis, so Verso only maps the code
-//! ([`orientation_for`]) and waits for it to hold ([`Follower`]). The
+//! `bma4xy_feature` and the `kx132-accel` are taken to send the same codes:
+//! KOReader (citing Amazon's `kx132.h`) reads every Scribe and the Oasis 2
+//! and 3 with one table. The chip blocks turns near flat and on jolts and
+//! adds hysteresis, so Verso only maps the code ([`orientation_for`]) and
+//! waits for it to hold ([`Follower`]). The
 //! sensor's x/y/z stream stays off (Verso never writes `enable`); its sysfs
 //! `value` file still reads live x y z without changing anything, which
 //! catches a turn reported while the Kindle is being laid down
@@ -26,11 +28,12 @@ use std::time::{Duration, Instant};
 use super::Orientation;
 
 /// Accelerometers by input device name, as reports find them (Oasis 3,
-/// Scribe 2).
-pub const ACCELEROMETERS: &[&str] = &["bma2x2", "bma4xy_acc"];
-/// Their interrupt devices (Bosch's orientation, flat and tap interrupts).
+/// Scribe 2, Scribe 2022).
+pub const ACCELEROMETERS: &[&str] = &["bma2x2", "bma4xy_acc", "kx132-accel"];
+/// Their interrupt devices (Bosch's orientation, flat and tap interrupts;
+/// the Kionix sensor itself).
 /// By name: the Scribe's pens report `ABS_PRESSURE` too.
-pub const INTERRUPTS: &[&str] = &["bma_interrupt", "bma4xy_feature"];
+pub const INTERRUPTS: &[&str] = &["bma_interrupt", "bma4xy_feature", "kx132-accel"];
 
 pub const EV_KEY: u16 = 0x01;
 pub const EV_REL: u16 = 0x02;
@@ -98,7 +101,7 @@ pub fn event_name(kind: u16, code: u16) -> String {
 /// The chip's orientation codes, 15 up. Inferred from the Oasis 3 probe
 /// (upright, turned right, upside down, turned left) and Bosch's encoding;
 /// 17 and 18 could still be swapped. 19–22 are the same four face down.
-/// The Scribe 2's are KOReader's table, unchecked on the device.
+/// The Scribes' are KOReader's table, unchecked on the device.
 const CODES: [(i32, Orientation); 4] = [
     (15, Orientation::Portrait),
     (16, Orientation::PortraitFlipped),
@@ -233,6 +236,9 @@ mod tests {
         let scribe = Some(("bma4xy_acc", capability_bits("100 7", 32)));
         assert!(can_auto_rotate(scribe, Some(("bma4xy_feature", capability_bits("1000000", 32)))));
         assert!(!can_auto_rotate(scribe, Some(("WacomDigitizer", capability_bits("f000003", 32)))));
+        // The 2022 Scribe's one device is both the sensor and the interrupt.
+        let kionix = Some(("kx132-accel", capability_bits("1000007", 32)));
+        assert!(can_auto_rotate(kionix, kionix));
     }
 
     #[test]

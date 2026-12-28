@@ -48,7 +48,7 @@ fn list_search_download_and_delete_parity_with_book_menu() {
     let mut col = Collection::load(&env.store, &ann_id).unwrap();
     col.add(Annotation {
         version: 1,
-        kind: crate::annotations::Kind::Highlight,
+        kind: verso_core::annotations::Kind::Highlight,
         style: Default::default(),
         color: Default::default(),
         id: "ann1".into(),
@@ -60,6 +60,9 @@ fn list_search_download_and_delete_parity_with_book_menu() {
         chapter: "Ch 1".into(),
         note: None,
         provenance: None,
+        audio_ms: None,
+        audio_track: None,
+        audio_file: None,
     });
     col.commit(&env.store, &ann_id).unwrap();
 
@@ -160,7 +163,7 @@ fn delete_parity_with_book_menu_preserves_shared_sidecar_and_annotations() {
         let mut col = Collection::load(&env.store, &book.annotation_id).unwrap();
         col.add(Annotation {
             version: 1,
-            kind: crate::annotations::Kind::Highlight,
+            kind: verso_core::annotations::Kind::Highlight,
             style: Default::default(),
             color: Default::default(),
             id: format!("note-{id}"),
@@ -172,6 +175,9 @@ fn delete_parity_with_book_menu_preserves_shared_sidecar_and_annotations() {
             chapter: "Ch".into(),
             note: None,
             provenance: None,
+            audio_ms: None,
+            audio_track: None,
+            audio_file: None,
         });
         col.commit(&env.store, &book.annotation_id).unwrap();
         (cover_key.clone(), book.annotation_id.clone())
@@ -181,7 +187,8 @@ fn delete_parity_with_book_menu_preserves_shared_sidecar_and_annotations() {
 
     // Delete one through the web API, and the other through the book menu's shared function.
     assert_eq!(env.json("DELETE", &format!("/api/books/{web_id}"), b"").0, 200);
-    let menu_del = files::delete_book(&menu_id, &dir_menu.join("Shared.epub"), &env.store).unwrap();
+    let menu_book = env.worker.current().books.iter().find(|b| b.id == menu_id).cloned().unwrap();
+    let menu_del = files::delete_book(&menu_book, &env.store).unwrap();
     assert!(menu_del.sidecar_error.is_none());
     env.worker.apply_sync(menu_del.changes);
 

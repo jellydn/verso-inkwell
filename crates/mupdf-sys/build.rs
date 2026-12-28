@@ -53,6 +53,9 @@ fn main() {
 
     // -Os: on the PW6, pages drew as fast as at -O3 (the hot loops are mostly
     // in crengine-sys's zlib and FreeType) and the binary is 218 KB smaller.
+    // 64-bit targets (phones, desktops), where size matters less, get the
+    // drawing code (draw-*.c: scaling, blending, rasterizing) at -O2.
+    let fast_draw = env::var("CARGO_CFG_TARGET_POINTER_WIDTH").unwrap() == "64";
     // Cache the shim separately from MuPDF and its codecs so shim edits don't
     // rebuild the whole library.
     let shim_cache = native_cache_entry("shim-v1", &manifest, &mu, &webp, &shared, arm, &["build.rs", "shim"]);
@@ -98,10 +101,14 @@ fn main() {
 
     if !mupdf_hit {
         let mut b = mupdf_build();
+        let mut draw = mupdf_build();
+        draw.opt_level(2);
         let fixed = apply_fixes(&mu, &out.join("mupdf-fixes"));
         for (original, _) in &fixed {
             // The copy's own #include "x-imp.h" still finds the original's neighbours.
-            b.flag(format!("-iquote{}", original.parent().unwrap().display()));
+            let flag = format!("-iquote{}", original.parent().unwrap().display());
+            b.flag(&flag);
+            draw.flag(&flag);
         }
         for dir in ["source/fitz", "source/pdf", "source/cbz"] {
             for file in sources(&mu.join(dir), "c") {
@@ -109,11 +116,17 @@ fn main() {
                 if file.ends_with("muimg.c") {
                     continue;
                 }
-                b.file(fixed.iter().find(|(o, _)| *o == file).map_or(&file, |(_, copy)| copy));
+                let drawing = file.file_name().unwrap().to_str().unwrap().starts_with("draw-");
+                let build = if fast_draw && drawing { &mut draw } else { &mut b };
+                build.file(fixed.iter().find(|(o, _)| *o == file).map_or(&file, |(_, copy)| copy));
             }
         }
         // The base 14 fonts, as C arrays checked into MuPDF's repository.
         b.files(sources(&mu.join("generated/resources/fonts/urw"), "c"));
+        // In the same archive: the drawing code and the rest use each other.
+        if fast_draw {
+            b.objects(draw.compile_intermediates());
+        }
         b.compile("verso_mupdf");
 
         // jbig2dec and openjpeg, with the settings MuPDF's Makelists uses.
@@ -157,6 +170,10 @@ fn emit_link_directives(out: &Path) {
     // A library comes before the ones it uses; crengine-sys's come after these.
     for lib in LIBS {
         println!("cargo:rustc-link-lib=static={lib}");
+    }
+    // MuPDF's default error and warning callbacks write to Android's log.
+    if env::var("CARGO_CFG_TARGET_OS").unwrap() == "android" {
+        println!("cargo:rustc-link-lib=log");
     }
 }
 

@@ -11,7 +11,7 @@ use anyhow::{Context, Result, bail};
 use super::ambient::Sample;
 use super::ambient::follower::{Follower, Reading, Start};
 use super::{DeviceModel, Frontlight};
-use crate::gfx::ColorMode;
+use verso_core::gfx::ColorMode;
 
 /// Which lights the device has.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -68,8 +68,8 @@ const fn preset(name: &'static str, width: u32, height: u32, dpi: u32, light: Li
     }
 }
 
-/// A Kobo: warm light on every model in scope, eclipse waveforms from the
-/// Libra 2 on.
+/// A Kobo: warm light on every model in scope but the Nia, eclipse waveforms
+/// from the Libra 2 on.
 const fn kobo(name: &'static str, width: u32, height: u32, dpi: u32) -> Preset {
     Preset { kobo: true, eclipse: true, ..preset(name, width, height, dpi, Light::WhiteWarm) }
 }
@@ -105,6 +105,8 @@ pub const PRESETS: &[Preset] = &[
     Preset { scale: 0.4, eclipse: false, page_buttons: true, accelerometer: true, ..kobo("forma", 1440, 1920, 300) },
     Preset { page_buttons: true, accelerometer: true, ..kobo("libra-2", 1264, 1680, 300) },
     Preset { scale: 0.4, accelerometer: true, ..kobo("elipsa-2e", 1404, 1872, 227) },
+    // The smallest and coarsest Kobo screen.
+    Preset { scale: 0.8, eclipse: false, light: Light::White, ..kobo("nia", 758, 1024, 212) },
 ];
 
 /// The simulated device after the environment's overrides.
@@ -435,7 +437,8 @@ mod tests {
                 "libra-colour",
                 "forma",
                 "libra-2",
-                "elipsa-2e"
+                "elipsa-2e",
+                "nia"
             ]
         );
     }
@@ -461,6 +464,7 @@ mod tests {
         assert!(get("scribe").scale < 0.5);
         assert_eq!((get("clara-bw").device_name(), get("pw6").device_name()), ("Kobo", "Kindle"));
         assert!(get("libra-colour").color && get("libra-colour").page_buttons && !get("clara-bw").color);
+        assert_eq!((get("nia").light, get("clara-bw").light), (Light::White, Light::WhiteWarm));
         let warm = resolve(Some("basic-300"), env(&[("VERSO_SIM_LIGHT", "warm")])).unwrap();
         assert_eq!(warm.light, Light::WhiteWarm);
     }

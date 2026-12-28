@@ -26,6 +26,12 @@ fn power_button_toggles_on_a_short_release_and_powers_off_once_on_a_hold() {
     assert_eq!(b.up(), None, "the hold's release doesn't toggle");
 }
 
+/// The sleep screen is up and the light goes off, before anything else.
+fn shown(z: &mut Sleeper, now: Instant) -> Option<Action> {
+    assert_eq!(z.screen_shown(), Some(Action::Darken));
+    z.darkened(now)
+}
+
 /// A suspend that resumes on its own: `Prepare`, the settle, `Suspend`.
 fn suspend_once(z: &mut Sleeper, at: Instant) -> Instant {
     let settled = at + SETTLE;
@@ -42,7 +48,7 @@ fn sleep_follows_the_cover_the_button_and_the_idle_timer() {
     // The cover: closed sleeps, opened wakes, even while settling.
     assert_eq!(z.cover(true, now), Some(Action::Sleep));
     assert_eq!(z.cover(true, now), None);
-    assert_eq!(z.screen_shown(now), Some(Action::Prepare { first: true }));
+    assert_eq!(shown(&mut z, now), Some(Action::Prepare { first: true }));
     z.prepared(true, now);
     assert_eq!(z.cover(false, now + s(1.0)), Some(Action::Wake));
     assert!(z.awake());
@@ -50,7 +56,7 @@ fn sleep_follows_the_cover_the_button_and_the_idle_timer() {
     // The button: a short press sleeps; after the suspend it wakes.
     z.power(true, now);
     assert_eq!(z.power(false, now + s(0.2)), Some(Action::Sleep));
-    assert_eq!(z.screen_shown(now), Some(Action::Prepare { first: true }));
+    assert_eq!(shown(&mut z, now), Some(Action::Prepare { first: true }));
     let resumed = suspend_once(&mut z, now);
     z.power(true, resumed);
     assert_eq!(z.power(false, resumed + s(0.1)), Some(Action::Wake));
@@ -78,13 +84,13 @@ fn a_hold_powers_off_after_the_sleep_screen() {
     z.power(true, now);
     assert_eq!(z.tick(now + HOLD_TO_POWER_OFF, false), Some(Action::Sleep));
     assert_eq!(z.power(false, now + s(3.0)), None);
-    assert_eq!(z.screen_shown(now + s(3.0)), Some(Action::PowerOff));
+    assert_eq!(z.screen_shown(), Some(Action::PowerOff));
     assert_eq!(z.cover(false, now + s(4.0)), None, "nothing wakes it while powering off");
 
     // Asleep: at once.
     let mut z = Sleeper::new(Timeouts::default(), false, now);
     z.sleep_tile();
-    z.screen_shown(now);
+    shown(&mut z, now);
     let resumed = suspend_once(&mut z, now);
     z.power(true, resumed);
     assert_eq!(z.tick(resumed + HOLD_TO_POWER_OFF, false), Some(Action::PowerOff));
@@ -92,7 +98,7 @@ fn a_hold_powers_off_after_the_sleep_screen() {
     // The power-off alarm woke it.
     let mut z = Sleeper::new(Timeouts::default(), false, now);
     z.sleep_tile();
-    z.screen_shown(now);
+    shown(&mut z, now);
     z.prepared(true, now);
     assert_eq!(z.suspended(Ok(true), now + SETTLE), Some(Action::PowerOff));
 
@@ -109,7 +115,7 @@ fn a_refused_suspend_is_tried_again_with_the_alarm_set_once() {
     let now = t0();
     let mut z = Sleeper::new(Timeouts::default(), false, now);
     z.sleep_tile();
-    assert_eq!(z.screen_shown(now), Some(Action::Prepare { first: true }));
+    assert_eq!(shown(&mut z, now), Some(Action::Prepare { first: true }));
     z.prepared(true, now);
     assert_eq!(z.tick(now + SETTLE, false), Some(Action::Suspend));
     // EBUSY: prepare again after RETRY.
@@ -127,7 +133,7 @@ fn mediatek_never_suspends_while_plugged_in() {
     let now = t0();
     let mut z = Sleeper::new(Timeouts::default(), true, now);
     z.sleep_tile();
-    assert_eq!(z.screen_shown(now), Some(Action::ReadPlugged));
+    assert_eq!(shown(&mut z, now), Some(Action::ReadPlugged));
     assert_eq!(z.plugged(true, now), None);
     assert_eq!(z.tick(now + PLUGGED_RECHECK, false), Some(Action::ReadPlugged));
     assert_eq!(z.plugged(true, now + PLUGGED_RECHECK), None);
@@ -139,7 +145,7 @@ fn mediatek_never_suspends_while_plugged_in() {
     // i.MX suspends plugged in.
     let mut z = Sleeper::new(Timeouts::default(), false, now);
     z.sleep_tile();
-    assert_eq!(z.screen_shown(now), Some(Action::Prepare { first: true }));
+    assert_eq!(shown(&mut z, now), Some(Action::Prepare { first: true }));
     assert_eq!(z.plugged(true, now), None);
 }
 
@@ -148,7 +154,7 @@ fn the_wakeup_guard_suspends_again_until_its_limit() {
     let now = t0();
     let mut z = Sleeper::new(Timeouts::default(), false, now);
     z.sleep_tile();
-    z.screen_shown(now);
+    shown(&mut z, now);
     let mut at = now;
     for _ in 1..GUARD_TRIES {
         let resumed = suspend_once(&mut z, at);
@@ -164,7 +170,7 @@ fn the_wakeup_guard_suspends_again_until_its_limit() {
     z.power(true, resumed + s(100.0));
     assert_eq!(z.power(false, resumed + s(100.1)), Some(Action::Wake));
     z.sleep_tile();
-    z.screen_shown(now);
+    shown(&mut z, now);
     let resumed = suspend_once(&mut z, now);
     assert_eq!(z.tick(resumed + GUARD, false), Some(Action::Prepare { first: false }));
 }

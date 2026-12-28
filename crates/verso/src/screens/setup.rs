@@ -14,7 +14,9 @@
 //!
 //! The Library page is a [`FolderChoice`] that ticks the folders it finds
 //! with books on a first setup (the walk starts when setup opens), with
-//! Wi-Fi transfer under it while there are no books.
+//! Wi-Fi transfer under it while there are no books. On a device whose store
+//! folder Verso scans by itself (Kobo, Tolino) a note says so, since the
+//! folder is hidden and never listed.
 //!
 //! From KOReader shows only when KOReader is installed (decided when setup
 //! opens, so the page count stays). Leaving the Library page hands the
@@ -26,12 +28,10 @@
 use std::borrow::Cow;
 use std::path::PathBuf;
 
-use crate::document::TocEntry;
-use crate::geom::{Point, Rect};
+use crate::app_store::{Settings, Store, TapZones};
 use crate::gfx::{HAlign, Icon, TextRenderer};
 use crate::i18n::{self, L10n};
-use crate::library::worker::Worker as LibraryWorker;
-use crate::platform::{DeviceModel, Waker};
+use crate::platform::DeviceModel;
 use crate::reader::{BOOKMARK_CORNER_MM, Zone, tap_zone};
 use crate::screens::folder_choice::FolderChoice;
 use crate::screens::folders::FolderPicker;
@@ -40,11 +40,14 @@ use crate::screens::reader::layout::{LayoutView, sample_data, sample_toc};
 use crate::screens::settings::{draw_zones, switch_row};
 use crate::screens::transfer::TransferScreen;
 use crate::screens::{Action, EventCx, RelayoutState, Screen, untested};
-use crate::store::{Settings, Store, TapZones};
 use crate::ui::gesture::Gesture;
 use crate::ui::theme::{INK2, Theme};
 use crate::ui::widget::{DrawCx, Press, PressEvent};
 use crate::ui::widgets::{Button, ButtonKind, MenuEvent, PopupMenu, Segment, Segmented, Toggle, TopBar};
+use verso_core::device::Waker;
+use verso_core::document::TocEntry;
+use verso_core::geom::{Point, Rect};
+use verso_core::library::worker::Worker as LibraryWorker;
 use verso_update::check::CHECK_EVERY;
 
 /// True until setup was finished or skipped once.
@@ -118,6 +121,15 @@ fn koreader_intro(l10n: L10n) -> Cow<'static, str> {
     l10n.t("setup-koreader-intro")
 }
 
+fn store_note(device: &str, l10n: L10n) -> String {
+    l10n.fmt("setup-library-store-books", &[("device", device.to_owned().into())])
+}
+
+/// Two lines under the Library page's intro.
+fn store_note_rect(t: &Theme, intro: Rect) -> Rect {
+    Rect { y: intro.bottom() + t.mm(1.0), h: t.mm(8.0), ..intro }
+}
+
 struct WelcomeLayout {
     icon: Rect,
     title: Rect,
@@ -187,6 +199,8 @@ pub struct SetupScreen {
     // Library: the folders as switches, filled in by a walk of the storage.
     folders: FolderChoice,
     intro: Rect,
+    /// The note about the device store's books, where they are scanned.
+    store_note: Option<Rect>,
     transfer: Button,
     add_folder: Button,
     // Turning pages: the zones, a sketch of a page with them drawn in, the
@@ -217,7 +231,7 @@ pub struct SetupScreen {
 
 impl SetupScreen {
     pub fn new(t: &Theme, screen: Rect, store: Store, waker: Waker, untested: bool) -> Self {
-        let koreader = crate::koreader::bulk::koreader_dir().is_some_and(|k| k.is_dir());
+        let koreader = verso_core::koreader::bulk::koreader_dir(store.paths()).is_some_and(|k| k.is_dir());
         let l10n = store.l10n();
         Self::build(t, screen, store, waker, untested, koreader, l10n)
     }
@@ -330,7 +344,9 @@ impl SetupScreen {
         let mut add_folder = Button::new(l10n.t("setup-add-folder"), ButtonKind::Secondary);
         add_folder.place(Rect::new(body.x, body.bottom() - t.button_h, body.w, t.button_h), t);
         let pager = Rect::new(body.x, add_folder.rect().y - t.mm(13.0), body.w, t.mm(11.0));
-        let list_top = intro.bottom() + t.mm(2.0);
+        let store_note =
+            (store.paths().store_books.is_some() && settings.show_store_books).then(|| store_note_rect(t, intro));
+        let list_top = store_note.unwrap_or(intro).bottom() + t.mm(2.0);
         let list_rect = Rect::new(body.x, list_top, body.w, pager.y - list_top);
         // Wi-Fi transfer goes under the status line while there are no books.
         let mut folders = FolderChoice::new(t, store.clone(), waker.clone(), true, l10n);
@@ -362,6 +378,7 @@ impl SetupScreen {
             skip_setup,
             folders,
             intro,
+            store_note,
             transfer,
             add_folder,
             zones,
@@ -466,6 +483,9 @@ impl SetupScreen {
         let t = cx.theme;
         let intro = cx.l10n.t("setup-library-intro");
         cx.paragraph(&intro, t.body, self.intro, HAlign::Left);
+        if let Some(rect) = self.store_note {
+            cx.paragraph(&store_note(crate::platform::device_name(), cx.l10n), t.small.gray(INK2), rect, HAlign::Left);
+        }
         self.folders.draw(cx);
         if self.folders.no_books() {
             let status = self.folders.status_rect(t);
@@ -771,7 +791,7 @@ impl SetupScreen {
             bool,
             Option<(usize, usize)>,
             bool,
-            crate::page_layout::PageLayout,
+            verso_core::page_layout::PageLayout,
             Vec<Option<crate::ui::widgets::Step>>,
         ),
         bool,
@@ -912,10 +932,13 @@ pub(super) fn fit_samples(t: &Theme, screen: Rect, text: &mut TextRenderer, l10n
     let status = s.folders.status_rect(t);
     let status = Rect { y: status.y - t.mm(3.0), ..status };
     let loose = folder_choice::loose_text(COUNT_CAP, l10n);
+    let store_rect = store_note_rect(t, s.intro);
+    let store_text = store_note("Tolino", l10n);
     samples.extend([
         Parts::new("Setup: From KOReader", screen, buttons).body(area, needed),
         Parts::new("Setup: no books", screen, [])
             .body(status, text_h(text, &folder_choice::no_books_text(l10n), t.small, status.w)),
+        Parts::new("Setup: store books", screen, []).body(store_rect, text_h(text, &store_text, t.small, store_rect.w)),
         Parts::new("Setup: loose books", screen, []).body(status, text_h(text, &loose, t.small, status.w)),
     ]);
     samples
@@ -924,9 +947,9 @@ pub(super) fn fit_samples(t: &Theme, screen: Rect, text: &mut TextRenderer, l10n
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::geom::Point;
     use std::path::Path;
     use std::time::Instant;
+    use verso_core::geom::Point;
 
     const SCREEN: Rect = Rect { x: 0, y: 0, w: 1272, h: 1696 };
 
@@ -1029,7 +1052,7 @@ mod tests {
 
     #[test]
     fn your_page_saves_each_change_and_its_picker_takes_every_tap() -> anyhow::Result<()> {
-        use crate::page_layout::BarItem;
+        use verso_core::page_layout::BarItem;
         let dir = tempfile::tempdir()?;
         let store = Store::at(dir.path().to_path_buf());
         let (mut s, t) = setup(&store);
@@ -1064,7 +1087,7 @@ mod tests {
             std::fs::create_dir_all(folder)?;
             std::fs::copy(fixtures.join(name), folder.join(name))?;
         }
-        let sidecar = crate::koreader::metadata_path(&second.join("library3.epub")).unwrap();
+        let sidecar = verso_core::koreader::metadata_path(&second.join("library3.epub")).unwrap();
         std::fs::create_dir_all(sidecar.parent().unwrap())?;
         std::fs::write(&sidecar, "return { last_xpointer = '/k', percent_finished = 0.5 }")?;
         store.save_library_folders(vec![first.clone()])?;

@@ -12,10 +12,12 @@
 #include <mupdf/fitz.h>
 #include <webp/decode.h>
 
+#include <errno.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 struct vm_ctx {
     fz_context *fz;
@@ -30,6 +32,11 @@ struct vm_doc {
     fz_display_list *list;
     fz_rect bounds;
     int has_images;
+    /* The page vm_page_size loaded last, for the load_list that usually
+     * follows: loading a comic page reads its whole image from the archive.
+     * NULL when none; page_number is then meaningless. */
+    fz_page *page;
+    int page_number;
 };
 
 /* ---- Contexts ---- */
@@ -109,26 +116,112 @@ void vm_empty_store(vm_ctx *c) {
 
 /* ---- Documents ---- */
 
+/* A file known by its descriptor, which the stream owns. Read with pread at
+ * the stream's own position: duplicated descriptors share one offset, and
+ * other threads read the same book. */
+struct fd_state {
+    int fd;
+    int64_t at;
+    unsigned char buffer[65536];
+};
+
+static int fd_next(fz_context *ctx, fz_stream *stm, size_t max) {
+    struct fd_state *s = stm->state;
+    ssize_t n;
+    (void)max;
+    do
+        n = pread(s->fd, s->buffer, sizeof s->buffer, (off_t)s->at);
+    while (n < 0 && errno == EINTR);
+    if (n < 0)
+        fz_throw(ctx, FZ_ERROR_SYSTEM, "read error: %s", strerror(errno));
+    s->at += n;
+    stm->rp = s->buffer;
+    stm->wp = s->buffer + n;
+    stm->pos = s->at;
+    return n == 0 ? EOF : *stm->rp++;
+}
+
+static void fd_seek(fz_context *ctx, fz_stream *stm, int64_t offset, int whence) {
+    struct fd_state *s = stm->state;
+    if (whence == SEEK_END) {
+        off_t end = lseek(s->fd, 0, SEEK_END);
+        if (end < 0)
+            fz_throw(ctx, FZ_ERROR_SYSTEM, "cannot seek: %s", strerror(errno));
+        offset += end;
+    }
+    if (offset < 0)
+        fz_throw(ctx, FZ_ERROR_SYSTEM, "cannot seek before the start");
+    s->at = offset;
+    stm->pos = offset;
+    stm->rp = stm->wp = s->buffer;
+}
+
+static void fd_drop(fz_context *ctx, void *state) {
+    struct fd_state *s = state;
+    close(s->fd);
+    fz_free(ctx, s);
+}
+
+/* Owns fd from the call on, also when it throws. */
+static fz_stream *open_fd(fz_context *ctx, int fd) {
+    struct fd_state *s = NULL;
+    fz_stream *stm;
+    fz_try(ctx)
+        s = fz_malloc_struct(ctx, struct fd_state);
+    fz_catch(ctx) {
+        close(fd);
+        fz_rethrow(ctx);
+    }
+    s->fd = fd;
+    stm = fz_new_stream(ctx, s, fd_next, fd_drop); /* drops s if it throws */
+    stm->seek = fd_seek;
+    return stm;
+}
+
+static int open_document(vm_ctx *c, const char *path, int fd, vm_doc **out);
+
 int vm_open(vm_ctx *c, const char *path, vm_doc **out) {
+    return open_document(c, path, -1, out);
+}
+
+int vm_open_fd(vm_ctx *c, int fd, const char *name, vm_doc **out) {
+    *out = NULL;
+    if (fd < 0)
+        return fail_with(c, VM_ERROR, "no descriptor");
+    return open_document(c, name, fd, out);
+}
+
+/* Opens the file at path, or the one fd names when it isn't negative (path is
+ * then only its name). */
+static int open_document(vm_ctx *c, const char *path, int fd, vm_doc **out) {
     fz_context *ctx = c->fz;
+    fz_stream *file = NULL;
     fz_document *doc = NULL;
     int locked = 0, pages = 0;
     vm_doc *d;
 
     *out = NULL;
     c->error[0] = 0;
+    fz_var(file);
     fz_var(doc);
     fz_var(locked);
     fz_var(pages);
     fz_try(ctx) {
         /* The handler is picked by content, then by extension. */
-        doc = fz_open_document(ctx, path);
+        if (fd < 0) {
+            doc = fz_open_document(ctx, path);
+        } else {
+            file = open_fd(ctx, fd);
+            doc = fz_open_document_with_stream(ctx, path, file);
+        }
         locked = fz_needs_password(ctx, doc);
         /* Loads (or repairs) the page tree, so a broken file fails here
          * rather than on the first page. */
         if (!locked)
             pages = fz_count_pages(ctx, doc);
     }
+    fz_always(ctx)
+        fz_drop_stream(ctx, file); /* the document keeps its own */
     fz_catch(ctx) {
         fz_drop_document(ctx, doc);
         return fail(c);
@@ -153,9 +246,16 @@ int vm_open(vm_ctx *c, const char *path, vm_doc **out) {
     return VM_OK;
 }
 
+/* Drops the page vm_page_size kept, if any. */
+static void drop_kept_page(fz_context *ctx, vm_doc *d) {
+    fz_drop_page(ctx, d->page);
+    d->page = NULL;
+}
+
 void vm_doc_drop(vm_ctx *c, vm_doc *d) {
     if (!d)
         return;
+    drop_kept_page(c->fz, d);
     fz_drop_display_list(c->fz, d->list);
     fz_drop_document(c->fz, d->doc);
     free(d);
@@ -174,20 +274,25 @@ int vm_page_count(vm_ctx *c, vm_doc *d, int *count) {
 
 int vm_page_size(vm_ctx *c, vm_doc *d, int page, float *width, float *height) {
     fz_context *ctx = c->fz;
-    fz_page *p = NULL;
     fz_rect b = fz_empty_rect;
     if (d->list && d->list_page == page) {
         b = d->bounds;
     } else {
-        fz_var(p);
         fz_try(ctx) {
-            p = fz_load_page(ctx, d->doc, page);
-            b = fz_bound_page(ctx, p);
+            if (!d->page || d->page_number != page) {
+                drop_kept_page(ctx, d);
+                d->page = fz_load_page(ctx, d->doc, page);
+                d->page_number = page;
+            }
+            b = fz_bound_page(ctx, d->page);
         }
-        fz_always(ctx)
-            fz_drop_page(ctx, p);
-        fz_catch(ctx)
+        fz_catch(ctx) {
+            drop_kept_page(ctx, d);
             return fail(c);
+        }
+        /* A comic page whose image didn't load: let load_list try again. */
+        if (fz_is_empty_rect(b))
+            drop_kept_page(ctx, d);
     }
     *width = b.x1 - b.x0;
     *height = b.y1 - b.y0;
@@ -222,7 +327,8 @@ static void found_shade(fz_context *ctx, fz_device *dev, fz_shade *shade, fz_mat
     found(dev);
 }
 
-/* Makes d->list the display list of page. Throws. */
+/* Makes d->list the display list of page, using up the page vm_page_size
+ * kept: the list holds what drawing needs. Throws. */
 static void load_list(fz_context *ctx, vm_doc *d, int page) {
     fz_page *p = NULL;
     fz_display_list *list = NULL;
@@ -236,13 +342,20 @@ static void load_list(fz_context *ctx, vm_doc *d, int page) {
     fz_drop_display_list(ctx, d->list);
     d->list = NULL;
     d->list_page = -1;
+    if (d->page && d->page_number == page) {
+        p = d->page; /* ours to drop now */
+        d->page = NULL;
+    } else {
+        drop_kept_page(ctx, d);
+    }
 
     fz_var(p);
     fz_var(list);
     fz_var(dev);
     fz_var(finder);
     fz_try(ctx) {
-        p = fz_load_page(ctx, d->doc, page);
+        if (!p)
+            p = fz_load_page(ctx, d->doc, page);
         bounds = fz_bound_page(ctx, p);
         list = fz_new_display_list(ctx, bounds);
         dev = fz_new_list_device(ctx, list);
@@ -514,9 +627,26 @@ int vm_page_text(vm_ctx *c, vm_doc *d, int page, char **text, size_t *len) {
     return VM_OK;
 }
 
+static int archive_entry(vm_ctx *c, const char *path, int fd, const char *name, size_t limit,
+                         unsigned char **data, size_t *len);
+
 int vm_archive_entry(vm_ctx *c, const char *path, const char *name, size_t limit, unsigned char **data,
                      size_t *len) {
+    return archive_entry(c, path, -1, name, limit, data, len);
+}
+
+int vm_archive_entry_fd(vm_ctx *c, int fd, const char *name, size_t limit, unsigned char **data, size_t *len) {
+    *data = NULL;
+    *len = 0;
+    if (fd < 0)
+        return fail_with(c, VM_ERROR, "no descriptor");
+    return archive_entry(c, NULL, fd, name, limit, data, len);
+}
+
+static int archive_entry(vm_ctx *c, const char *path, int fd, const char *name, size_t limit,
+                         unsigned char **data, size_t *len) {
     fz_context *ctx = c->fz;
+    fz_stream *file = NULL;
     fz_archive *arch = NULL;
     fz_stream *stm = NULL;
     unsigned char *out = NULL;
@@ -526,12 +656,18 @@ int vm_archive_entry(vm_ctx *c, const char *path, const char *name, size_t limit
     *data = NULL;
     *len = 0;
     c->error[0] = 0;
+    fz_var(file);
     fz_var(arch);
     fz_var(stm);
     fz_var(out);
     fz_var(used);
     fz_try(ctx) {
-        arch = fz_open_archive(ctx, path);
+        if (fd < 0) {
+            arch = fz_open_archive(ctx, path);
+        } else {
+            file = open_fd(ctx, fd);
+            arch = fz_open_archive_with_stream(ctx, file);
+        }
         count = fz_count_archive_entries(ctx, arch);
         for (i = 0; i < count; i++) {
             const char *entry = fz_list_archive_entry(ctx, arch, i);
@@ -547,6 +683,7 @@ int vm_archive_entry(vm_ctx *c, const char *path, const char *name, size_t limit
     fz_always(ctx) {
         fz_drop_stream(ctx, stm);
         fz_drop_archive(ctx, arch);
+        fz_drop_stream(ctx, file);
     }
     fz_catch(ctx) {
         fz_free(ctx, out);

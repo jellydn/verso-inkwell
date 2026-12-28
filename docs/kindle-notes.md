@@ -119,8 +119,9 @@ behaviour on other models is **(to verify)**.
   one event per turn, while Amazon's UI is paused. 15 Portrait, 17 Landscape,
   16 upside down, 18 counter-clockwise is inferred, as are the x/y signs, the
   code after a wake, and the Oasis 1 and 2 **(to verify)**. Scribe 2: `bma4xy_acc`
-  (`acc_value`) and `bma4xy_feature`, same codes per KOReader **(to verify)**; its
-  pens report `ABS_PRESSURE` too, so match by name.
+  (`acc_value`) and `bma4xy_feature`, same codes per KOReader **(to verify)**.
+  Scribe 2022: `kx132-accel` alone is both; codes (KOReader's) and x y z file
+  **(to verify)**. The Scribes' pens report `ABS_PRESSURE` too, so match by name.
 - **Remotes** (rules in `platform/remote.rs`): the Kindle Click's virtual
   `kindle-input-pt` is absent on PW6 fw 5.18.5.0.1 **(measured)**, present on
   Basic 5 fw 5.20.1. Remotes are never grabbed; on PW6 Xorg doesn't open them
@@ -303,7 +304,7 @@ stops its background upstart jobs, but leaves `cvm` and `KPPMainApp` running:
   `verso_mdns::iptables` falls back for both.
 - **`/mnt/us` is FUSE (`fsp`) over the ext4 `/mnt/base-us`:** other apps
   (KOReader's `home_dir`) may name a folder through either; respell with
-  `platform::storage::on_storage` before comparing paths.
+  `CorePaths::on_storage` (or `platform::storage::on_storage`) before comparing paths.
 - **Never rename a file over a running binary in `/mnt/us`:** the process crashes
   on its next page-in (Dropbear re-execs its file per connection, so SSH dies).
   Move the old file aside first (`deploy.sh` does).

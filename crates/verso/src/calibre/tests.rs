@@ -89,8 +89,11 @@ impl Device for Fake {
     fn set_device_info(&mut self, info: Value) {
         self.info = info;
     }
-    fn books(&mut self) -> Vec<Value> {
-        self.books.values().cloned().collect()
+    fn books(&mut self) -> Vec<String> {
+        self.books.keys().cloned().collect()
+    }
+    fn book(&self, lpath: &str) -> Option<Value> {
+        self.books.get(lpath).cloned()
     }
     fn begin(&mut self, book: &Incoming) -> Result<(Vec<u8>, String), String> {
         if let Some(message) = &self.refuse {
