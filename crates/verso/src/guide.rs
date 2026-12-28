@@ -8,15 +8,8 @@
 //! opening and return, and the reader's end of book check [`is`].
 use std::path::PathBuf;
 
-use crate::library::{Book, Cover, Metadata, Stamp};
-
-/// The guide's book id. Library ids are hex hashes, so it can't clash.
-pub const ID: &str = "user-guide";
-
-/// Whether `id` is the guide's.
-pub fn is(id: &str) -> bool {
-    id == ID
-}
+pub use verso_core::guide::{ID, is};
+use verso_core::library::{Book, Cover, Metadata, Stamp};
 
 /// Where the installed guide is: in the `app` component under the install
 /// root, or the repository's own in the simulator and tests.
@@ -44,8 +37,11 @@ pub fn book() -> Book {
         },
         error: None,
         cover: Cover::Pending,
+        cover_seed: None,
         available: true,
         metadata_pending: false,
         drm_protected: false,
+        audio: None,
+        storyteller: None,
     }
 }

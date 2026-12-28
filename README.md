@@ -158,6 +158,18 @@ yet.
 3. Eject the Kobo, then tap **NickelMenu → Verso**, or open **Verso.png** in
    the library (KFMon).
 
+**On Android** (8.0 or later, 64-bit):
+
+1. Download `verso-<version>.apk` from
+   [GitHub Releases](https://github.com/ShaderCompilation/Verso/releases) and
+   open it. The Android app has its own releases, named **Verso for Android**.
+   Android asks you to allow installs from your browser or files app.
+2. To update, install the newer APK over the old one, or add
+   `https://github.com/ShaderCompilation/Verso` to
+   [Obtainium](https://github.com/ImranR98/Obtainium), which can do it for you.
+
+See the [Android guide](docs/android-guide.md) for the rest.
+
 **Optional Kindle alternatives:**
 
 - **KPM** (helpful on firmware 5.19.4+ if `.sh` items don't show up in the
@@ -173,7 +185,7 @@ yet.
 - **KUAL:** if you already use KUAL, you can also start Verso from
   **KUAL → Verso → Start Verso** (included in the same zip).
 
-Once installed, Verso checks for signed updates over HTTPS (every 6 hours when Wi-Fi is
+Once installed on a Kindle or Kobo, Verso checks for signed updates over HTTPS (every 6 hours when Wi-Fi is
 connected, or manually from **Settings → Updates & downloads → Check for
 updates**). Updates verify minisign signatures and SHA-256 hashes, switch files
 atomically through the launcher and roll back automatically if a new version
@@ -211,6 +223,8 @@ device presets and verification rules.
 - [User guide](docs/user-guide.md) — installation, reading, library,
   dictionaries, Wi-Fi transfer, KOReader import, updates and problem reports.
   Also online at [verso-reader.app/guide](https://verso-reader.app/guide).
+- [Android user guide](docs/android-guide.md) — installing, adding books,
+  reading, dictionaries, audiobooks, readalouds, sync and feedback on Android.
 - [Architecture](docs/architecture.md) — crates, layers, threads, rendering,
   file formats and cross-module invariants.
 - [Kindle notes](docs/kindle-notes.md) — hardware, FBInk, evdev input,

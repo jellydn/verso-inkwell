@@ -176,6 +176,52 @@ fn comics_have_their_images_as_pages_in_natural_order() {
     }
 }
 
+/// vm_page_size keeps the page it loaded for the vm_render that follows, for
+/// that page only and only until then.
+#[test]
+fn a_page_is_loaded_once_to_measure_and_draw_it() {
+    let ctx = Ctx::new();
+    let fixture = Path::new(FIXTURES).join("comic.cbz");
+    // Without measuring the page first, as render() would.
+    let draw = |doc: &Doc, page: i32| {
+        let mut buf = vec![0u8; 100 * 150];
+        let code =
+            unsafe { vm_render(ctx.0, doc.doc, page, 0.4, 0, 0, 100, 150, 1, buf.as_mut_ptr(), 100, null_mut()) };
+        assert_eq!(code, VM_OK, "{}", ctx.error());
+        buf
+    };
+    let [first, second] = [0, 1].map(|page| draw(&ctx.open(&fixture).unwrap(), page));
+    let blank = vec![255u8; 100 * 150];
+    assert!(first != second && first != blank && second != blank);
+
+    // Once its file is emptied, a comic draws only a page it still holds.
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("comic.cbz");
+    let measured = |pages: &[i32]| {
+        std::fs::copy(&fixture, &path).unwrap();
+        let doc = ctx.open(&path).unwrap();
+        for &page in pages {
+            doc.page_size(page);
+        }
+        std::fs::write(&path, "").unwrap();
+        doc
+    };
+    let doc = measured(&[0]);
+    assert_eq!(draw(&doc, 0), first, "measured, then drawn");
+    assert_eq!(draw(&doc, 1), blank, "never loaded");
+    assert_eq!(draw(&doc, 0), blank, "let go once drawn");
+    assert_eq!(draw(&measured(&[0, 1]), 1), second, "the last page measured");
+    assert_eq!(draw(&measured(&[0, 1]), 0), blank, "only the last page measured");
+    assert_eq!(draw(&measured(&[0]), 1), blank, "not another page's");
+
+    // A page that fails to load leaves nothing behind.
+    let doc = ctx.open(&fixture).unwrap();
+    doc.page_size(0);
+    let (mut w, mut h) = (0.0, 0.0);
+    assert_eq!(unsafe { vm_page_size(ctx.0, doc.doc, 99, &mut w, &mut h) }, VM_ERROR);
+    assert_eq!(draw(&doc, 0), first);
+}
+
 /// The page drawn `width` pixels across, whole, in gray.
 fn whole_page(doc: &Doc, page: i32, width: i32) -> (Vec<u8>, i32) {
     let (pw, ph) = doc.page_size(page);

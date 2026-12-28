@@ -1,8 +1,8 @@
-//! Desktop simulator: shows the Kindle screen in a window.
+//! Desktop simulator: shows the Kindle or Kobo screen in a window.
 //!
 //! - The window keeps the panel's aspect ratio and scales to fit (start size
 //!   set by `VERSO_SIM_SCALE`, default 0.5). `--device <name>` or
-//!   `VERSO_SIM_DEVICE` picks a Kindle model (sim_device.rs); its screen size
+//!   `VERSO_SIM_DEVICE` picks a Kindle or Kobo model (sim_device.rs); its screen size
 //!   and density can be changed with `VERSO_SIM_SIZE=1072x1448` and
 //!   `VERSO_SIM_DPI=300`, its lights with `VERSO_SIM_LIGHT=none|white|warm`.
 //! - `VERSO_SIM_BATTERY=82` shows a battery at 82%; `82+` is charging.
@@ -42,10 +42,12 @@ use super::motion::{self, Follower};
 use super::sim_device::SimDevice;
 use super::{
     DeviceInfo, Event, Frontlight, KeyAction, KeyFrom, Orientation, Platform, RefreshMode, TextInput, Touch,
-    TouchPhase, Update, Waker,
+    TouchPhase, Update,
 };
-use crate::geom::{Point, Rect};
-use crate::gfx::{Canvas, luma, save_gray_png, save_rgba_png};
+use crate::gfx::{Canvas, save_gray_png, save_rgba_png};
+use verso_core::device::Waker;
+use verso_core::geom::{Point, Rect};
+use verso_core::gfx::luma;
 
 const FLASH_TIME: Duration = Duration::from_millis(350);
 /// The sensor's x y z for the simulated device, held upright whichever way.
@@ -100,7 +102,7 @@ impl Desktop {
 }
 
 impl Platform for Desktop {
-    fn battery(&mut self) -> Option<super::Battery> {
+    fn battery(&mut self) -> Option<verso_core::device::Battery> {
         sim_battery()
     }
     fn waker(&self) -> Waker {
@@ -722,11 +724,11 @@ fn tint(mode: RefreshMode) -> (u32, u32, u32) {
 }
 
 /// VERSO_SIM_BATTERY: `82` is 82%, `82+` charging; unset, no battery.
-pub(super) fn sim_battery() -> Option<super::Battery> {
+pub(super) fn sim_battery() -> Option<verso_core::device::Battery> {
     let value = std::env::var("VERSO_SIM_BATTERY").ok()?;
     let charging = value.ends_with('+');
     let percent = value.trim_end_matches('+').parse::<u8>().ok()?.min(100);
-    Some(super::Battery { percent, charging })
+    Some(verso_core::device::Battery { percent, charging })
 }
 
 #[cfg(test)]

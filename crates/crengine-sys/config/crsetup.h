@@ -52,7 +52,13 @@
 #ifndef _LARGEFILE64_SOURCE
 # define _LARGEFILE64_SOURCE                 1
 #endif
-#define LVLONG_FILE_SUPPORT                  0
+// Files over 2 GB and ZIP64, for long readalouds on phones. E-readers are
+// 32-bit and take no such books. No cached .cr3 holds one of these types.
+#ifdef __LP64__
+# define LVLONG_FILE_SUPPORT                 1
+#else
+# define LVLONG_FILE_SUPPORT                 0
+#endif
 #define USE_ANSI_FILES                       0
 #define FILE_STREAM_BUFFER_SIZE              0x20000   // 128.0 KiB
 #define ZIP_STREAM_BUFFER_SIZE               0x40000   // 256.0 KiB

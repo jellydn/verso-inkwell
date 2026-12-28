@@ -35,7 +35,7 @@ use fbink_sys as fb;
 
 use crate::gfx::Canvas;
 use crate::platform::flash::FlashFence;
-use crate::platform::framebuffer::{Format, Layout, Writer};
+use crate::platform::framebuffer::{Format, Layout, Writer, wrap_words};
 use crate::platform::waveform::{
     Column, DarkRefresh, DarkRendering, GRAYSCALE_8BIT, GRAYSCALE_8BIT_INVERTED, GrayscaleFlag, KOBO_MTK_ALIGN,
     PanelCaps, Swipe, SwipeDir, align_region, plan_refresh,
@@ -919,15 +919,22 @@ pub fn print_refusal(fd: i32, reason: &str) {
         cfg.is_flashing = false;
         cfg.is_centered = true;
         cfg.is_halfway = true;
+        let mut st: fb::FBInkState = std::mem::zeroed();
+        fb::fbink_get_state(&cfg, &mut st);
+        // Centred text keeps a column free on each side.
+        let cols = usize::from(st.max_cols).saturating_sub(2);
         let mut row: i16 = -4;
         for line in lines {
-            let text = CString::new(line.replace('\0', " ")).unwrap_or_default();
-            cfg.row = row;
-            let rows = fb::fbink_print(fd, text.as_ptr(), &cfg);
-            if rows < 0 {
-                log::warn!("refusal screen fbink_print failed: {rows}");
+            for part in wrap_words(&line.replace('\0', " "), cols) {
+                let text = CString::new(part).unwrap_or_default();
+                cfg.row = row;
+                let rows = fb::fbink_print(fd, text.as_ptr(), &cfg);
+                if rows < 0 {
+                    log::warn!("refusal screen fbink_print failed: {rows}");
+                }
+                row = row.saturating_add(rows.clamp(1, 8) as i16);
             }
-            row = row.saturating_add(rows.clamp(1, 8) as i16 + 1);
+            row = row.saturating_add(1);
         }
     }
 }

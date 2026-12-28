@@ -8,7 +8,8 @@
 //!
 //! - A power button release before 2 s, closing the cover or the idle timer
 //!   sends `Event::Sleep`. Once the sleep screen is on the panel
-//!   ([`Sleeper::screen_shown`]), `state-extended` goes to 1, input is still
+//!   ([`Sleeper::screen_shown`]), the light goes off, plugged in or not, as
+//!   in KOReader. Then `state-extended` goes to 1, input is still
 //!   read for 2 s (a press then wakes, not lost), then `sync` and `mem`
 //!   suspend. A failed suspend (`EBUSY`) is tried again about 4 s later, as
 //!   Nickel does.
@@ -138,6 +139,10 @@ pub enum Action {
     Sleep,
     /// Send `Event::Wake`.
     Wake,
+    /// Turn the light off, and key repeat from a closed cover; report with
+    /// [`Sleeper::darkened`]. Not part of `Prepare`, which on MediaTek waits
+    /// for the unplug.
+    Darken,
     /// Write 1 to `state-extended` (and, `first` in this sleep, set the
     /// power-off alarm), then report with [`Sleeper::prepared`].
     Prepare {
@@ -262,12 +267,17 @@ impl Sleeper {
     }
 
     /// The sleep screen is on the panel.
-    pub fn screen_shown(&mut self, now: Instant) -> Option<Action> {
+    pub fn screen_shown(&mut self) -> Option<Action> {
         match self.state {
             State::Drawing { power_off: true } => self.power_off(),
-            State::Drawing { power_off: false } => self.try_suspend(now),
+            State::Drawing { power_off: false } => Some(Action::Darken),
             _ => None,
         }
+    }
+
+    /// `Action::Darken` is done.
+    pub fn darkened(&mut self, now: Instant) -> Option<Action> {
+        if self.drawing() { self.try_suspend(now) } else { None }
     }
 
     /// The result of `Action::Prepare`.

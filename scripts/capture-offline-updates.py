@@ -156,7 +156,7 @@ def staged_update(name, kobo, key, other_key, shots):
     data, root, drive, new = device(name, kobo, key, other_key)
     e = env(root, key)
     dev = KOBO if kobo else KINDLE
-    s = sim.Screen(*(1072, 1448, 300) if kobo else sim.DEVICES[KINDLE])
+    s = sim.Screen(*sim.DEVICES[KOBO if kobo else KINDLE])
     zip_name = f'verso-{NEW}-kobo.zip' if kobo else f'verso-{NEW}.zip'
     part_name = ('kobo-' if kobo else '') + PART.format(NEW)
     other_zip = f'verso-{NEW}.zip' if kobo else f'verso-{NEW}-kobo.zip'

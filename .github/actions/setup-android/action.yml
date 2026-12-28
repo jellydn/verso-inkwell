@@ -1,0 +1,172 @@
+name: Setup Android build environment
+description: Installs Rust, the pinned JDK, Gradle download caches, and optionally submodules, Android Rust targets, cargo-ndk, the pinned NDK, and Android caches.
+
+inputs:
+  with-ndk:
+    description: Whether to check out native submodules and install Android Rust targets, cargo-ndk, the pinned NDK, and Android build caches
+    required: false
+    default: 'false'
+  save-caches:
+    description: Whether to save caches on miss (set to 'false' on PRs)
+    required: false
+    default: 'true'
+
+runs:
+  using: composite
+  steps:
+    - name: Load pinned Android toolchain versions
+      id: toolchain
+      shell: bash
+      run: |
+        set -euo pipefail
+        source mobile/toolchain.env
+        {
+          echo "jdk=${ANDROID_JDK_VERSION}"
+          echo "ndk=${ANDROID_NDK_VERSION}"
+          echo "cargo_ndk=${CARGO_NDK_VERSION}"
+        } >> "$GITHUB_OUTPUT"
+
+    - name: Install Rust toolchain
+      uses: dtolnay/rust-toolchain@stable
+
+    - name: Setup JDK
+      uses: actions/setup-java@v6
+      with:
+        distribution: temurin
+        java-version: ${{ steps.toolchain.outputs.jdk }}
+
+    # Cache only downloaded Gradle wrapper distributions and Maven artifacts,
+    # never Gradle build caches or project build/generated outputs.
+    - name: Cache Gradle downloads
+      if: inputs.save-caches == 'true'
+      uses: actions/cache@v6
+      with:
+        path: |
+          ~/.gradle/wrapper
+          ~/.gradle/caches/modules-2
+        key: gradle-downloads-${{ runner.os }}-${{ hashFiles('mobile/gradle/wrapper/gradle-wrapper.properties', 'mobile/gradle/libs.versions.toml') }}
+        restore-keys: |
+          gradle-downloads-${{ runner.os }}-
+
+    - name: Restore Gradle downloads
+      if: inputs.save-caches != 'true'
+      uses: actions/cache/restore@v6
+      with:
+        path: |
+          ~/.gradle/wrapper
+          ~/.gradle/caches/modules-2
+        key: gradle-downloads-${{ runner.os }}-${{ hashFiles('mobile/gradle/wrapper/gradle-wrapper.properties', 'mobile/gradle/libs.versions.toml') }}
+        restore-keys: |
+          gradle-downloads-${{ runner.os }}-
+
+    - name: Cache Cargo (bindgen)
+      if: inputs.with-ndk != 'true'
+      uses: Swatinem/rust-cache@v2
+      with:
+        shared-key: android-bindgen
+        save-if: ${{ inputs.save-caches }}
+
+    - name: Checkout Android submodules
+      if: inputs.with-ndk == 'true'
+      shell: bash
+      run: |
+        git submodule update --init --depth=1 --jobs=8 \
+          third_party/crengine third_party/freetype third_party/fribidi third_party/harfbuzz \
+          third_party/hunspell third_party/libjpeg-turbo third_party/libpng \
+          third_party/libunibreak third_party/libwebp third_party/mupdf third_party/utf8proc \
+          third_party/xxhash third_party/zlib
+        git -C third_party/mupdf submodule update --init --depth=1 thirdparty/jbig2dec thirdparty/openjpeg
+
+    - name: Add Android Rust targets
+      if: inputs.with-ndk == 'true'
+      shell: bash
+      run: rustup target add aarch64-linux-android x86_64-linux-android
+
+    - name: Install cargo-ndk
+      if: inputs.with-ndk == 'true'
+      uses: taiki-e/install-action@v2
+      with:
+        tool: cargo-ndk@${{ steps.toolchain.outputs.cargo_ndk }}
+
+    - name: Install pinned Android NDK
+      if: inputs.with-ndk == 'true'
+      shell: bash
+      run: |
+        set -euo pipefail
+        SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+        NDK_DIR="${SDK}/ndk/${{ steps.toolchain.outputs.ndk }}"
+        if [ ! -d "${NDK_DIR}" ]; then
+          SDKMANAGER="${SDK}/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "${SDKMANAGER}" ]; then
+            SDKMANAGER="$(command -v sdkmanager)"
+          fi
+          yes | "${SDKMANAGER}" --licenses >/dev/null 2>&1 || true
+          "${SDKMANAGER}" --install "ndk;${{ steps.toolchain.outputs.ndk }}"
+        fi
+        {
+          echo "ANDROID_HOME=${SDK}"
+          echo "ANDROID_NDK_HOME=${NDK_DIR}"
+          echo "ANDROID_NDK_ROOT=${NDK_DIR}"
+          echo "VERSO_NATIVE_CACHE=/tmp/verso-native-cache"
+          echo "CARGO_INCREMENTAL=0"
+        } >> "$GITHUB_ENV"
+
+    - name: Compute Android native cache key
+      if: inputs.with-ndk == 'true'
+      id: native-key
+      shell: bash
+      run: |
+        KEY="$({
+          git submodule status -- \
+            third_party/crengine third_party/freetype third_party/fribidi third_party/harfbuzz \
+            third_party/hunspell third_party/libjpeg-turbo third_party/libpng \
+            third_party/libunibreak third_party/libwebp third_party/mupdf third_party/utf8proc \
+            third_party/xxhash third_party/zlib
+          echo "${{ steps.toolchain.outputs.ndk }}"
+        } | sha256sum | cut -d' ' -f1)"
+        echo "key=$KEY" >> "$GITHUB_OUTPUT"
+
+    - name: Cache Android native C/C++ libraries
+      if: inputs.with-ndk == 'true' && inputs.save-caches == 'true'
+      uses: actions/cache@v6
+      with:
+        path: ${{ env.VERSO_NATIVE_CACHE }}
+        key: native-android-${{ runner.os }}-${{ steps.native-key.outputs.key }}-${{ hashFiles('crates/crengine-sys/build.rs', 'crates/crengine-sys/config/**', 'crates/crengine-sys/shim/**', 'crates/crengine-sys/lunasvg/**', 'crates/hunspell-sys/build.rs', 'crates/hunspell-sys/shim/**', 'crates/mupdf-sys/build.rs', 'crates/mupdf-sys/shim/**') }}
+        restore-keys: |
+          native-android-${{ runner.os }}-${{ steps.native-key.outputs.key }}-
+          native-android-${{ runner.os }}-
+
+    - name: Restore Android native C/C++ libraries
+      if: inputs.with-ndk == 'true' && inputs.save-caches != 'true'
+      uses: actions/cache/restore@v6
+      with:
+        path: ${{ env.VERSO_NATIVE_CACHE }}
+        key: native-android-${{ runner.os }}-${{ steps.native-key.outputs.key }}-${{ hashFiles('crates/crengine-sys/build.rs', 'crates/crengine-sys/config/**', 'crates/crengine-sys/shim/**', 'crates/crengine-sys/lunasvg/**', 'crates/hunspell-sys/build.rs', 'crates/hunspell-sys/shim/**', 'crates/mupdf-sys/build.rs', 'crates/mupdf-sys/shim/**') }}
+        restore-keys: |
+          native-android-${{ runner.os }}-${{ steps.native-key.outputs.key }}-
+          native-android-${{ runner.os }}-
+
+    - name: Cache Cargo (Android)
+      if: inputs.with-ndk == 'true'
+      uses: Swatinem/rust-cache@v2
+      with:
+        shared-key: android-ndk-${{ steps.toolchain.outputs.ndk }}
+        save-if: ${{ inputs.save-caches }}
+
+    - name: Cache Russian word-form pack
+      if: inputs.with-ndk == 'true' && inputs.save-caches == 'true'
+      uses: actions/cache@v6
+      with:
+        path: |
+          target/wordforms/ru.vwf
+          target/wordforms/.stamp
+        key: wordforms-${{ hashFiles('assets/wordforms/opencorpora/dict.opcorpora.xml.bz2', 'scripts/build-wordforms.sh', 'crates/verso-wordforms/src/**') }}
+
+    - name: Restore Russian word-form pack
+      if: inputs.with-ndk == 'true' && inputs.save-caches != 'true'
+      uses: actions/cache/restore@v6
+      with:
+        path: |
+          target/wordforms/ru.vwf
+          target/wordforms/.stamp
+        key: wordforms-${{ hashFiles('assets/wordforms/opencorpora/dict.opcorpora.xml.bz2', 'scripts/build-wordforms.sh', 'crates/verso-wordforms/src/**') }}

@@ -106,7 +106,8 @@ mod imp {
     }
 }
 
-/// The simulated device has Bluetooth, off until switched.
+/// The simulated Kindle has Bluetooth, off until switched. A Kobo reports
+/// none, in the simulator too: Verso can't switch its radio.
 #[cfg(not(feature = "kindle"))]
 mod imp {
     use anyhow::Result;
@@ -115,7 +116,7 @@ mod imp {
     static ENABLED: AtomicBool = AtomicBool::new(false);
 
     pub fn enabled() -> Option<bool> {
-        Some(ENABLED.load(Ordering::Relaxed))
+        (!crate::platform::is_kobo()).then(|| ENABLED.load(Ordering::Relaxed))
     }
 
     pub fn set_enabled(on: bool) -> Result<()> {

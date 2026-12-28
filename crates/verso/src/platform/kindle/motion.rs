@@ -18,9 +18,10 @@ use std::time::Instant;
 
 use anyhow::Result;
 
+use crate::platform::Orientation;
 use crate::platform::eink::input::{InputEvent, abs_info, open_device};
 use crate::platform::motion::{self, ABS_PRESSURE, EV_ABS, Follower};
-use crate::platform::{Orientation, Waker};
+use verso_core::device::Waker;
 
 /// An input device as sysfs describes it, found without opening it.
 #[derive(Clone, Debug)]
@@ -77,24 +78,30 @@ impl Found {
             let read = |file: &str| std::fs::read_to_string(device.join(file)).unwrap_or_default().trim().to_owned();
             let name = read("name");
             let is_sensor = motion::ACCELEROMETERS.contains(&name.as_str());
-            if !is_sensor && !motion::INTERRUPTS.contains(&name.as_str()) {
+            let is_interrupt = motion::INTERRUPTS.contains(&name.as_str());
+            if !is_sensor && !is_interrupt {
                 continue;
             }
             let caps = ["ev", "abs", "rel", "key"].map(|c| read(&format!("capabilities/{c}")));
             let abs = motion::capability_bits(&caps[1], word_bits);
             let path = Path::new("/dev/input").join(&event);
             let found_device = Device { name, path, sysfs: device, caps, abs };
+            // One device can be both (`kx132-accel`).
             if is_sensor && motion::is_accelerometer(&found_device.name, abs) {
-                found.sensor.get_or_insert(found_device);
-            } else if !is_sensor {
+                found.sensor.get_or_insert_with(|| found_device.clone());
+            }
+            if is_interrupt {
                 found.interrupt.get_or_insert(found_device);
             }
         }
         found
     }
 
+    /// Each device once, also when the sensor is its own interrupt device.
     fn devices(&self) -> Vec<Device> {
-        self.sensor.iter().chain(&self.interrupt).cloned().collect()
+        let mut devices: Vec<_> = self.sensor.iter().chain(&self.interrupt).cloned().collect();
+        devices.dedup_by(|a, b| a.path == b.path);
+        devices
     }
 
     pub fn is_empty(&self) -> bool {

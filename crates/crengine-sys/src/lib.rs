@@ -2,6 +2,12 @@
 //! Hand-written: the interface is small. See that header for what each
 //! function does. Use crengine from one thread at a time.
 
+#[cfg(feature = "audio")]
+mod epub;
+#[cfg(feature = "audio")]
+pub use epub::{ID_WHOLE, ResolvedId};
+#[cfg(feature = "audio")]
+use std::os::raw::c_void;
 use std::os::raw::{c_char, c_int, c_longlong};
 
 // `verso_cre_selection_text` fields.
@@ -10,6 +16,7 @@ pub const VERSO_CRE_SELECTION_END: c_int = 1;
 pub const VERSO_CRE_SELECTION_TEXT: c_int = 2;
 pub const VERSO_CRE_SELECTION_ENDPOINTS: c_int = 3;
 pub const VERSO_CRE_SELECTION_PAGE: c_int = 4;
+pub const VERSO_CRE_SELECTION_END_PAGE: c_int = 5;
 
 // `verso_cre_link_text` fields.
 pub const VERSO_CRE_LINK_TARGET: c_int = 0;
@@ -119,6 +126,13 @@ unsafe extern "C" {
         start: *const c_char,
         end: *const c_char,
     ) -> c_int;
+    pub fn verso_cre_page_words(
+        doc: *mut VersoCreDoc,
+        page: c_int,
+        max_words: c_int,
+        buf: *mut c_char,
+        len: c_int,
+    ) -> c_int;
     pub fn verso_cre_annotation_clear(doc: *mut VersoCreDoc) -> c_int;
     pub fn verso_cre_annotation_check(doc: *mut VersoCreDoc, start: *const c_char, end: *const c_char) -> c_int;
     pub fn verso_cre_annotation_checked_text(doc: *mut VersoCreDoc, buf: *mut c_char, len: c_int) -> c_int;
@@ -146,6 +160,33 @@ unsafe extern "C" {
         capacity: c_int,
     ) -> c_int;
     pub fn verso_cre_annotation_geometry(doc: *mut VersoCreDoc, page: c_int, kept: c_int) -> c_int;
+    #[cfg(feature = "audio")]
+    pub fn verso_cre_resolve_id(doc: *mut VersoCreDoc, spine: c_int, id: *const c_char, last: *mut c_int) -> c_int;
+    #[cfg(feature = "audio")]
+    pub fn verso_cre_id_geometry(doc: *mut VersoCreDoc, page: c_int, spine: c_int, id: *const c_char) -> c_int;
+    #[cfg(feature = "audio")]
+    pub fn verso_cre_id_share(doc: *mut VersoCreDoc, page: c_int, spine: c_int, id: *const c_char) -> c_int;
+    #[cfg(feature = "audio")]
+    pub fn verso_cre_nearest_id(
+        doc: *mut VersoCreDoc,
+        position: *const c_char,
+        last: c_int,
+        wanted: unsafe extern "C" fn(*const c_void, c_int, *const c_char) -> c_int,
+        context: *const c_void,
+        spine: *mut c_int,
+        buf: *mut c_char,
+        len: c_int,
+    ) -> c_int;
+    #[cfg(feature = "audio")]
+    pub fn verso_cre_page_ids(doc: *mut VersoCreDoc, page: c_int) -> c_int;
+    #[cfg(feature = "audio")]
+    pub fn verso_cre_page_id(
+        doc: *mut VersoCreDoc,
+        index: c_int,
+        spine: *mut c_int,
+        buf: *mut c_char,
+        len: c_int,
+    ) -> c_int;
     pub fn verso_cre_page_opening(doc: *mut VersoCreDoc, start: *const c_char, max_chars: c_int) -> c_int;
     pub fn verso_cre_page_opening_text(doc: *mut VersoCreDoc, field: c_int, buf: *mut c_char, len: c_int) -> c_int;
     pub fn verso_cre_page_opening_offset(doc: *mut VersoCreDoc) -> c_longlong;
@@ -228,8 +269,21 @@ unsafe extern "C" {
     pub fn verso_cre_set_line_spacing(doc: *mut VersoCreDoc, percent: c_int);
     pub fn verso_cre_set_size(doc: *mut VersoCreDoc, width: c_int, height: c_int);
     pub fn verso_cre_set_hanging_punctuation(doc: *mut VersoCreDoc, on: c_int);
+    pub fn verso_cre_set_colors(
+        doc: *mut VersoCreDoc,
+        text: u32,
+        background: u32,
+        override_book: c_int,
+        link: u32,
+    ) -> c_int;
 
     pub fn verso_cre_load(doc: *mut VersoCreDoc, path: *const c_char, fallback_lang: *const c_char) -> c_int;
+    pub fn verso_cre_load_fd(
+        doc: *mut VersoCreDoc,
+        fd: c_int,
+        file_name: *const c_char,
+        fallback_lang: *const c_char,
+    ) -> c_int;
     pub fn verso_cre_load_html(
         doc: *mut VersoCreDoc,
         html: *const c_char,
@@ -310,6 +364,7 @@ unsafe extern "C" {
     pub fn verso_cre_font_count() -> c_int;
     pub fn verso_cre_font_file(index: c_int, buf: *mut c_char, len: c_int) -> c_int;
     pub fn verso_cre_font_name(index: c_int, buf: *mut c_char, len: c_int) -> c_int;
+    pub fn verso_cre_font_index(index: c_int) -> c_int;
     pub fn verso_cre_fonts_clear();
 }
 

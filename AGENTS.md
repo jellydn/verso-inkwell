@@ -28,12 +28,15 @@ don't link paths inside it from public files.
 
 | Path | What |
 |---|---|
-| `crates/verso` | The app (`desktop`, `kindle` or `kobo` feature): `app.rs`, `screens/`, `ui/`, `gfx/`, `document/`, `store/`, `platform/`, `transfer/`, `update/` |
+| `crates/verso` | The Kindle/Kobo/desktop app (`desktop`, `kindle` or `kobo` feature): `app.rs`, `screens/`, `ui/`, `gfx/` (text and icons), `document/prelayout`, `library/sleep`, `library/discovery`, `reader/`, `platform/`, `calibre/`, `transfer/`, `update/`, and `app_store/` (settings, device and the `Store` that wraps the core one) |
+| `crates/verso-core` | Shared core every Verso app builds on: document engine and thread, library, annotations, dictionary, sync, OPDS, online lookup, stats, KOReader import, reader rules, network/clock/page-layout/gfx helpers, and the core `Store` (data folder and services); never names an app, platform or screen |
 | `crates/crengine-sys` | Builds and binds crengine; `CRENGINE_FIXES` in `build.rs` patches a copy |
 | `crates/fbink-sys`, `crates/hunspell-sys` | FBInk bindings; Hunspell with a safe stemming wrapper |
 | `crates/verso-update` | Release manifests, signatures, the `verso-release` packaging tool |
 | `crates/verso-dict` | The dictionary index format, prebuilt index adoption, and the pack builder (`vdict-build`) |
-| `crates/verso/locales` | Interface text: `en.ftl` and translations (Fluent); `TRANSLATING.md` at the top for translators |
+| `crates/verso-mobile` | The Android app's Rust side: UniFFI objects and flat records, phone settings and secrets, library and reader orchestration over the core |
+| `mobile/` | The Android app. `shared`: UI, view models and `core/` interfaces in `commonMain`, their adapters over the generated bindings in `androidMain`, tests in `commonTest` (with the fakes) and `androidHostTest`. `androidApp`: application, activity, device tests |
+| `crates/verso/locales` | Interface text: `en.ftl` and translations (Fluent); `TRANSLATING.md` at the top for translators. The phone's own text is `crates/verso-mobile/locales/en.ftl` |
 | `crates/verso-wordforms`, `crates/verso-mdns` | Word-form packs (`vwf-build`); the mDNS responder |
 | `third_party/` | Git submodules. Never edit; fix at build time instead |
 | `dist/` | Launcher (`verso.sh`), KUAL entry, release components, `dictionaries/packs.toml` (the dictionary packs) |
@@ -44,28 +47,41 @@ don't link paths inside it from public files.
 
 | Command | What it does |
 |---|---|
-| `cargo sim` | Desktop simulator (`-- --screenshot out.png --tap x,y …` renders headless; see `main.rs`) |
+| `cargo sim` | Desktop simulator (`-- --screenshot out.png --tap x,y …` renders headless, `--device clara-bw` and others play a Kobo; see `main.rs`) |
 | `cargo test` / `cargo test -p verso <filter>` | Full suite (seconds) / targeted tests |
 | `cargo clippy --all-targets -- -D warnings`, `cargo fmt --check` | Lint and format checks |
+| `mobile/gradlew -p mobile …` | Kotlin host tests and compiles; the tasks CI runs are in CONTRIBUTING.md §2. They regenerate the UniFFI bindings |
 | `cargo kindle-build` | Release build for the Kindle (armv7, cargo-zigbuild) |
 | `cargo kobo-build` | Release build for the Kobo (in progress; output in `target/…/kobo/`) |
+| `scripts/android-dev.sh build\|install\|run\|capture` | Android app on a device or emulator: Gradle debug build (Rust via cargo-ndk + UniFFI bindings), install, run and screenshot; `build` and `install` take `--optimized` for a build to measure speed with. `--check-app` on any of them uses a second app with its own data |
+| `scripts/android-deploy.sh` | Build the optimized (release code, debug-signed) Android app for the phone's ABI with the quick `mobile-dev` native profile, install it and launch it; `--full` builds the native code as a release does, for measuring speed |
+| `scripts/package-android.sh` | Builds and signs the release APK (the user runs it: the key in `~/.android-keys/` has a password) and keeps its symbols in `~/.local/share/verso/android-symbols/`. The app's version is `crates/verso-mobile/Cargo.toml`'s, apart from the e-readers'. Publish only an APK it made: without the symbols, its crash reports can't be read |
+| `scripts/release-android.sh` | The user runs it on `master`: publishes the Android app as its own GitHub release, `android-v<version>`, with `mobile/release-notes/<version>.md`. Never marked "latest": the e-readers' updates follow that one |
+| `scripts/symbolicate-android.sh <report-dir> <symbols-dir>` | Names functions, files and lines in an Android crash report. Release and optimized builds file the symbols in `mobile/androidApp/build/outputs/symbols/` |
+| `scripts/check-core-android.sh` | Builds the native libraries and `verso-core` for Android, and links the native archives whole into one shared library (needs the NDK) |
+| `scripts/check-core-edges.sh` | Fails when `verso-core` uses an app module or a Kindle message ID, or a normal build enables `test-support` |
 | `scripts/deploy.sh [--no-run]` | Build, install on the Kindle, run through the launcher, stream the log |
 | `scripts/kindle-awake.sh on\|off\|status` | Keep the Kindle from sleeping during device work |
 | `scripts/kindle-screenshot.sh [out]` | PNG of the Kindle's screen (read-only) |
 | `scripts/test-launcher.sh` | Launcher update and rollback tests with fake Kindle commands |
+| `scripts/test-symbolicate-android.sh` | `symbolicate-android.sh` with stand-in tools and hostile reports |
 | `scripts/test-package.sh`, `scripts/test-release.sh` | Package from existing Kindle and Kobo builds (licenses, ELF guard); `release.sh`'s pre-release guard and the release asset names |
-| `scripts/package.sh [--kobo]` / `scripts/sign-release.sh` | Build a release / sign it, Kobo's too if packaged (the user signs: the key has a password) |
+| `scripts/package.sh [--kobo]` / `scripts/sign-release.sh` / `scripts/release-ereader.sh` | Build an e-reader release / sign it (Kobo's too if packaged; the user signs: the key has a password) / tag, wait for CI, sign and publish it |
 
 ## Rules that break things
 
 - **Threads.** The main UI thread never blocks on the engine, disk scans or the
   network. Only `verso-book` calls crengine, and stale replies are dropped by
   generation. Only `verso-dictionary` owns dictionary files and Hunspell. Call
-  `prelayout.before_open` before opening a book. Worker clones of `Store` strip
-  the service handles (no self-cycles). Table: architecture.md §3.
+  `prelayout.before_open` before opening a book. Workers hold the core store's
+  `worker_clone`, which has no services (no self-cycles). Table:
+  architecture.md §3.
 - **Position writes.** A page enters `verso-position` only from
-  `Reader::after_present()`, after it reached the screen. Every write about a
-  book (position, status, language, seen) goes through that one FIFO.
+  `Reader::after_present()`, after it reached the screen. Every write an open
+  reader makes about its book (position, status, language, seen) goes through
+  that one FIFO. Edits from elsewhere (`Store::edit_books_since`) read and
+  change the saved record under the book lock, never a cached state, and update
+  Home after unlocking.
   `books/<id>.json` is authoritative; `home.json` and `opened.json` are derived.
   Close, sleep, relayout and quit send `Flush`. Details: architecture.md §5.
 - **Durable writes** go through `store::atomic_bytes`. Annotation records are
@@ -79,7 +95,13 @@ don't link paths inside it from public files.
 - **Fonts.** Every font in the configured folders must register, or every cached
   `.cr3` is invalidated.
 - **The launcher owns the Kindle UI.** Rust never signals Amazon's processes.
-- **Interface text** lives in `crates/verso/locales/*.ftl`. Change only
+- **Phone bridge.** Rust objects are used only on the bridge thread, which never
+  blocks. A change the user waits for returns its own outcome, also when the
+  worker dies: a core worker keeps only its latest reply, so queue such requests.
+  Kinds of answers and recovery: architecture.md §7. Recipes for a shared rule, a
+  phone setting and a fake: CONTRIBUTING.md §3.
+- **Interface text** lives in `crates/verso/locales/*.ftl`, and the phone's in
+  `crates/verso-mobile/locales/`. Change only
   `en.ftl` with the code: other languages may lag and show English, so never
   block on them or machine-translate new text into them. Two exceptions: a
   translation PR's review pass before merge fills its missing messages and
@@ -106,14 +128,34 @@ these safety invariants always hold:
   running, awake mode off, and the latest build installed
   (`scripts/deploy.sh --no-run`).
 
+## On the phone
+
+It's the maintainer's own phone, and `app.versoreader` on it is their real
+library. Use an emulator for whatever doesn't need the phone. The `verify` skill
+has the steps; these safety invariants always hold:
+
+- Check and test with the second app: `scripts/android-dev.sh … --check-app`
+  (`app.versoreader.check`). Only `scripts/android-deploy.sh` touches the real
+  app: it installs over it and keeps its data. Never clear or uninstall the
+  real app, or open, import or change books in it. If a check needs the real
+  library, ask the user first or leave it to them.
+- Device tests uninstall the app they tested, with its data. On the phone, run
+  `connectedDebugAndroidTest` only with `-Pverso.checkApp=true`.
+- Set `ANDROID_SERIAL` for every command, Gradle's too: without it, device tests
+  run on everything attached.
+- In shared storage, write only in a folder of your own under
+  `/sdcard/Download/`, and never touch the user's linked book folders.
+- Save each phone setting before changing it and put that value back, also
+  after a failed run. When done, remove the check app and your files.
+
 ## What goes where
 
 | Knowledge | Goes in |
 |---|---|
-| How the parts fit: crates, layers, threads, data flow, file formats, cross-module rules | `docs/architecture.md` (about 400 lines) |
+| How the parts fit: crates, layers, threads, data flow, file formats, cross-module rules | `docs/architecture.md` (about 600 lines) |
 | How one module works inside | Its `//!` doc comment |
 | Why code looks odd and must not be "fixed" | A comment at that code |
-| What the user sees and does | `docs/user-guide.md` (no line budget; see below) |
+| What the user sees and does | `docs/user-guide.md`, and `docs/android-guide.md` for the Android app (no line budget; see below) |
 | Device facts | `docs/kindle-notes.md` (about 400 lines) |
 | Measurements, timings, verification results | The commit message; `notes/` if worth keeping |
 | History, rejected options, planning debate | `notes/` only |
@@ -141,8 +183,10 @@ changed, and move the plan to `notes/archive/` (listed in its `README.md`).
   table or scenario rather than adding a near-copy.
 - Targeted tests while working; the full suite, `cargo clippy --all-targets -- -D warnings`
   and `cargo fmt --check` once before committing, plus `cargo kindle-build` when
-  changing Kindle-only code.
-- Simulator captures only for new or changed UI, in one orientation unless the
+  changing Kindle-only code. For `crates/verso-mobile` or `mobile/`, also the
+  Gradle tasks in CONTRIBUTING.md §2; for `verso-core`, `scripts/check-core-edges.sh`.
+- Captures (the simulator, or `scripts/android-dev.sh capture` on an emulator for
+  the phone app) only for new or changed UI, in one orientation unless the
   layouts differ. Device checks only for what needs the device: touch, refresh,
   device integration, performance on paths with a target.
 - Extend the shared helpers (`scripts/sim.py`, `scripts/perf/redraw.py`) instead

@@ -1,0 +1,44 @@
+[package]
+name = "verso-mobile"
+description = "Verso's phone apps: the UniFFI bridge, phone settings and library orchestration over verso-core."
+# The Android app's own version, apart from the e-readers' in the workspace's
+# Cargo.toml. scripts/release-android.sh releases it as android-v<version>.
+version = "1.0.0"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lib]
+crate-type = ["cdylib", "lib"]
+
+[dependencies]
+anyhow = { workspace = true }
+fluent-bundle = "0.16.0"
+log = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = "2"
+unicode-script = { workspace = true }
+unicode-segmentation = "1.13.3"
+uniffi = { workspace = true }
+verso-core = { path = "../verso-core", features = ["audio"] }
+verso-update = { path = "../verso-update", default-features = false }
+
+[target.'cfg(target_os = "android")'.dependencies]
+libc = { workspace = true }
+
+[dev-dependencies]
+flate2 = { workspace = true }
+libc = { workspace = true }
+minisign = "0.11"
+tar = { workspace = true }
+tempfile = { workspace = true }
+verso-core = { path = "../verso-core", features = ["test-support"] }
+zip = { workspace = true }
+
+[features]
+fixture-locale = []
+
+[build-dependencies]
+fluent-syntax = "0.12.0"
+unic-langid = "0.9.6"

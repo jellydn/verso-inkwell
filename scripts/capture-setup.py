@@ -81,6 +81,17 @@ def main():
                              settings={'setup_done': False, 'orientation': orientation})
             sim.run(out / f'{device}-koreader-{orientation}.png', steps((size, dpi), 4), data,
                     koreader_books(out / 'state/koreader'), device=device, env={'VERSO_KOREADER': str(root / 'koreader')})
+    # Kobo/Tolino scan the device store's own folder: the Library page's note
+    # under the intro, on the smallest and a usual Kobo screen, portrait.
+    kepub = out / 'state/kobo/.kobo/kepub'
+    kepub.mkdir(parents=True, exist_ok=True)
+    for device in ('nia', 'clara-bw'):
+        (w, h, dpi) = sim.DEVICES[device]
+        data = sim.state(out / f'state/{device}-library-store', settings={'setup_done': False})
+        env = {'VERSO_STORAGE': str(root), 'VERSO_KOREADER': str(root / 'koreader'),
+               'VERSO_STORE_BOOKS': str(kepub)}
+        sim.run(out / f'{device}-library-store.png', steps(((w, h), dpi), 1), data, None,
+                device=device, env=env)
     print(out)
 
 

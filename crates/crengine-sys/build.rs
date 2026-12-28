@@ -1,6 +1,7 @@
 //! Builds crengine (KOReader's fork) and the C libraries it needs, straight
 //! from the submodules in third_party/, with the `cc` crate. No CMake, Meson or
-//! system libraries: the same sources build for the desktop and the Kindle.
+//! system libraries: the same sources build for the desktop, the Kindle and
+//! Android.
 //!
 //! Which optional crengine features are on is decided in config/crsetup.h;
 //! every library enabled there must be compiled here. LunaSVG is the one
@@ -32,7 +33,9 @@ fn main() {
     let tp = manifest.join("../../third_party").canonicalize().expect("third_party/ missing");
     let config = manifest.join("config");
     let out = PathBuf::from(env::var("OUT_DIR").unwrap());
-    let arm = env::var("CARGO_CFG_TARGET_ARCH").unwrap() == "arm";
+    let target_arch = env::var("CARGO_CFG_TARGET_ARCH").unwrap();
+    let arm = target_arch == "arm";
+    let arm64 = target_arch == "aarch64";
 
     println!("cargo:rerun-if-env-changed=VERSO_NATIVE_CACHE");
     println!("cargo:rerun-if-changed=config");
@@ -51,8 +54,10 @@ fn main() {
 
     // Cache the shim, crengine, and third-party C/C++ libraries separately so
     // shim edits don't rebuild crengine or harfbuzz/freetype/lunasvg/etc.
+    // The `audio` feature adds functions to the shim, so each has its own entry.
+    let shim_kind = if cfg!(feature = "audio") { "shim-audio-v1" } else { "shim-v1" };
     let shim_cache =
-        native_cache_entry("shim-v1", &manifest, &tp, arm, LIBS, &["build.rs", "config", "shim", "lunasvg"]);
+        native_cache_entry(shim_kind, &manifest, &tp, arm, LIBS, &["build.rs", "config", "shim", "lunasvg"]);
     let crengine_cache =
         native_cache_entry("crengine-v3", &manifest, &tp, arm, LIBS, &["build.rs", "config", "lunasvg"]);
     let deps_cache = native_cache_entry("deps-v2", &manifest, &tp, arm, &LIBS[1..], &["build.rs", "config", "lunasvg"]);
@@ -69,7 +74,7 @@ fn main() {
     fs::create_dir_all(&gen_inc).unwrap();
     fs::copy(tp.join("libpng/scripts/pnglibconf.h.prebuilt"), gen_inc.join("pnglibconf.h")).unwrap();
 
-    let ctx = Ctx { tp: tp.clone(), config: config.clone(), lunasvg: manifest.join("lunasvg"), gen_inc, arm };
+    let ctx = Ctx { tp: tp.clone(), config: config.clone(), lunasvg: manifest.join("lunasvg"), gen_inc, arm, arm64 };
     let cre = (!shim_hit || !crengine_hit).then(|| ctx.patched_crengine());
 
     // Order matters for linking: a library must come before the ones it uses.
@@ -114,9 +119,21 @@ fn emit_link_directives(out: &Path, arm: bool) {
     for lib in LINK_ORDER {
         println!("cargo:rustc-link-lib=static={lib}");
     }
-    // C++ runtime: Zig's libc++ (linked statically) on the Kindle, the system
-    // libstdc++ on the desktop.
-    println!("cargo:rustc-link-lib={}", if arm { "c++" } else { "stdc++" });
+    link_cxx_runtime(arm);
+}
+
+/// Links the C++ runtime: Zig's libc++ (linked statically) on the Kindle, the
+/// NDK's static libc++ on Android, the system libstdc++ on the desktop.
+fn link_cxx_runtime(arm: bool) {
+    let android = env::var("CARGO_CFG_TARGET_OS").unwrap() == "android";
+    let libs: &[&str] = match (android, arm) {
+        (true, _) => &["c++_static", "c++abi"],
+        (false, true) => &["c++"],
+        (false, false) => &["stdc++"],
+    };
+    for lib in libs {
+        println!("cargo:rustc-link-lib={lib}");
+    }
 }
 
 /// Content-addressed cache directory under `VERSO_NATIVE_CACHE` so CI can reuse
@@ -310,6 +327,7 @@ struct Ctx {
     lunasvg: PathBuf,
     gen_inc: PathBuf,
     arm: bool,
+    arm64: bool,
 }
 
 impl Ctx {
@@ -378,13 +396,18 @@ impl Ctx {
             "pngwtran.c",
             "pngwutil.c",
         ];
-        self.c()
-            .files(self.files("libpng", &names))
-            .include(self.p("libpng"))
-            .include(&self.gen_inc)
-            .include(self.p("zlib"))
-            .define("PNG_ARM_NEON_OPT", "0") // plain C; images are decoded rarely
-            .compile("verso_png");
+        let mut b = self.c();
+        b.files(self.files("libpng", &names)).include(self.p("libpng")).include(&self.gen_inc).include(self.p("zlib"));
+        if self.arm64 {
+            // Pictures in books (MuPDF decodes a comic's PNGs itself): NEON row
+            // filters and palette expansion, from the intrinsics
+            // (arm/filter_neon.S is 32-bit).
+            let neon = ["arm_init.c", "filter_neon_intrinsics.c", "palette_neon_intrinsics.c"];
+            b.files(self.files("libpng/arm", &neon)).define("PNG_ARM_NEON_OPT", "2");
+        } else {
+            b.define("PNG_ARM_NEON_OPT", "0"); // plain C
+        }
+        b.compile("verso_png");
         link.push("verso_png");
     }
 
@@ -394,8 +417,33 @@ impl Ctx {
         for f in JPEG_SOURCES {
             b.file(src.join(f));
         }
-        b.include(self.config.join("jpeg")).include(&src).compile("verso_jpeg");
+        b.include(self.config.join("jpeg")).include(&src);
+        if self.arm64 {
+            self.jpeg_neon(&mut b);
+        }
+        b.compile("verso_jpeg");
         link.push("verso_jpeg");
+    }
+
+    /// libjpeg-turbo's Arm SIMD (C intrinsics), as its simd/CMakeLists.txt
+    /// builds it on arm64.
+    fn jpeg_neon(&self, b: &mut cc::Build) {
+        // neon-compat.h as CMake would configure it for the NDK's clang, which
+        // has every optional intrinsic.
+        let template = fs::read_to_string(self.p("libjpeg-turbo/simd/arm/neon-compat.h.in")).unwrap();
+        let header = template
+            .replace("#cmakedefine HAVE_", "#define HAVE_")
+            .replace("#cmakedefine WITH_SIMDE", "/* #undef WITH_SIMDE */");
+        let dir = self.gen_inc.join("jpeg-neon");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("neon-compat.h"), header).unwrap();
+
+        let simd = self.p("libjpeg-turbo/simd");
+        b.file(simd.join("jsimd.c"));
+        for f in JPEG_NEON_SOURCES {
+            b.file(simd.join("arm").join(f));
+        }
+        b.include(dir).define("VERSO_JPEG_NEON", None); // see config/jpeg
     }
 
     fn freetype(&self, link: &mut Vec<&'static str>) {
@@ -564,6 +612,9 @@ impl Ctx {
 
     fn shim(&self, cre: &Path, link: &mut Vec<&'static str>) {
         let mut b = self.crengine_cpp(cre);
+        if cfg!(feature = "audio") {
+            b.define("VERSO_AUDIO", None);
+        }
         b.file(PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap()).join("shim/verso_cre.cpp"));
         b.compile("verso_cre_shim");
         link.push("verso_cre_shim");
@@ -645,6 +696,90 @@ fn copy_dir(from: &Path, to: &Path) {
 
 /// Small fixes to crengine: (file, text to find, replacement).
 const CRENGINE_FIXES: &[(&str, &str, &str)] = &[
+    // Every open reads the whole book for a CRC32, which takes long on a large
+    // one. zlib uses the processor's CRC32 instructions only when the whole
+    // build requires them, which arm64 Android doesn't, so there use them when
+    // the phone has them. The values must stay zlib's, or every cached .cr3 is
+    // lost (tests/crc32.rs). zlib still answers for no data or no buffer.
+    // Other systems compile what they did.
+    (
+        "crengine/src/lvstring.cpp",
+        "/// calculates CRC32 for buffer contents\nlUInt32 lStr_crc32( lUInt32 prevValue, const void * buf, int size )\n{\n",
+        r#"#if defined(__aarch64__) && defined(__ANDROID__)
+#include <arm_acle.h>
+#include <asm/hwcap.h>
+#include <sys/auxv.h>
+
+/// Verso: zlib's crc32() with the ARMv8 CRC32 instructions
+__attribute__((target("crc")))
+static lUInt32 crc32_armv8( lUInt32 crc, const lUInt8 * p, size_t size )
+{
+    crc = ~crc;
+    for ( ; size >= 8; p += 8, size -= 8 ) {
+        lUInt64 word;
+        memcpy( &word, p, 8 );
+        crc = __crc32d( crc, word );
+    }
+    for ( ; size > 0; p++, size-- )
+        crc = __crc32b( crc, *p );
+    return ~crc;
+}
+#endif
+
+/// calculates CRC32 for buffer contents
+lUInt32 lStr_crc32( lUInt32 prevValue, const void * buf, int size )
+{
+#if defined(__aarch64__) && defined(__ANDROID__)
+    static const bool has_crc32 = (getauxval( AT_HWCAP ) & HWCAP_CRC32) != 0;
+    if ( has_crc32 && buf && size > 0 )
+        return crc32_armv8( prevValue, (const lUInt8 *)buf, size );
+#endif
+"#,
+    ),
+    // Even so, a readaloud of gigabytes takes seconds. Past 256 MiB, checksum
+    // the size, the first 1 MiB and the last 4 MiB: plain text books are never
+    // that large, and an EPUB ends with its ZIP directory, which has every
+    // entry's own CRC32. Only 64-bit builds: an e-reader keeps its cached books.
+    // Android does so past 16 MiB, but there only for a ZIP: a large FB2 or MOBI
+    // has no such directory, and an edit in its middle must still be noticed.
+    (
+        "crengine/src/lvstream.cpp",
+        "        for ( lvpos_t pos = 0; pos<size; pos+=CRC_BUF_SIZE ) {\n            lvsize_t sz = size - pos;",
+        r#"#if LVLONG_FILE_SUPPORT == 1
+        bool sampled = size > ((lvsize_t)256 << 20);
+#if defined(__ANDROID__)
+        if ( !sampled && size > ((lvsize_t)16 << 20) ) {
+            sampled = Read( buf, 4, &bytesRead ) == LVERR_OK && bytesRead == 4 && memcmp( buf, "PK\x03\x04", 4 ) == 0;
+            SetPos( 0 );
+        }
+#endif
+        if ( sampled )
+            dst = lStr_crc32( dst, &size, sizeof(size) );
+#endif
+        for ( lvpos_t pos = 0; pos<size; pos+=CRC_BUF_SIZE ) {
+#if LVLONG_FILE_SUPPORT == 1
+            if ( sampled && pos == ((lvpos_t)1 << 20) ) {
+                pos = size - ((lvsize_t)4 << 20);
+                SetPos( pos );
+            }
+#endif
+            lvsize_t sz = size - pos;"#,
+    ),
+    // The size decides whether a book is cached at all: past 2 GiB it must not
+    // turn negative.
+    (
+        "crengine/src/lvdocview.cpp",
+        "    m_doc_props->setString(DOC_PROP_FILE_NAME, fn);\n\tm_doc_props->setString(DOC_PROP_FILE_SIZE, lString32::itoa(\n\t\t\t(int) stream->GetSize()));",
+        "    m_doc_props->setString(DOC_PROP_FILE_NAME, fn);\n\tm_doc_props->setString(DOC_PROP_FILE_SIZE, lString32::itoa(\n\t\t\t(int) (stream->GetSize() < 0x7fffffff ? stream->GetSize() : 0x7fffffff)));",
+    ),
+    // A new cache file first makes room for a tenth of the book's size. A
+    // readaloud is nearly all audio, which isn't cached, so a large one would
+    // push every other book out of the cache.
+    (
+        "crengine/src/lvtinydom.cpp",
+        "        reserve( fileSize/10 );",
+        "        lUInt32 room = fileSize/10;\n        reserve( room < (32 << 20) ? room : (32 << 20) );",
+    ),
     // HarfBuzz light shaping caches each character's width by (previous,
     // character, next). crengine's hash for that key folds into the same
     // low bits for every previous character, so lookups walk long chains on
@@ -984,7 +1119,7 @@ const CRENGINE_FIXES: &[(&str, &str, &str)] = &[
         "        callback->OnEndDecode(this, false);\n        free(storage);\n    }\n    png_destroy_read_struct(&png_ptr, &info_ptr, NULL);",
         "        free(verso_buf);\n        verso_buf = NULL;\n        callback->OnEndDecode(this, false);\n        }\n    }\n    png_infop ip = info_ptr;\n    png_destroy_read_struct(&png_ptr, ip ? &ip : NULL, NULL);",
     ),
-    // Verso dithers pictures with v * 64 / 17 (gfx/dither.rs), which leaves
+    // Verso dithers pictures with v * 64 / 17 (crates/verso-core/src/gfx/dither.rs), which leaves
     // the panel's 16 grays exact. crengine's v * 961 / 255 lifts one pixel in
     // 64 of a flat panel gray a step, dotting e.g. the 0xEE background of an
     // EPUB image with white.
@@ -1390,6 +1525,64 @@ const CRENGINE_FIXES: &[(&str, &str, &str)] = &[
     return (color & 0xFF000000) | (out ^ 0x00FFFFFF);
 }"#,
     ),
+    // A short line before a long word can leave very few gaps to justify.
+    // Keep the measured space advances (including the reader's word spacing)
+    // before crengine folds them into word widths. As each gap gets the same
+    // extra pixels (rounded up or down), use the narrowest one as the limit.
+    (
+        "crengine/src/lvtextfm.cpp",
+        "        int initial_letter_word_index = -1;",
+        r#"        int initial_letter_word_index = -1;
+        int minSpaceWidth = 0;
+        auto trackSpace = [&](int pos) {
+            int w = m_widths[pos] - (pos > 0 ? m_widths[pos-1] : 0);
+            if ( w > 0 && (!minSpaceWidth || w < minSpaceWidth) )
+                minSpaceWidth = w;
+        };"#,
+    ),
+    (
+        "crengine/src/lvtextfm.cpp",
+        "                            int dw = getMaxCondensedSpaceTruncation(i-1);",
+        r#"                            if ( !lastWord )
+                                trackSpace(i-1);
+                            int dw = getMaxCondensedSpaceTruncation(i-1);"#,
+    ),
+    (
+        "crengine/src/lvtextfm.cpp",
+        "                        // Current word starts with a space",
+        "                        trackSpace(wstart);\n                        // Current word starts with a space",
+    ),
+    (
+        "crengine/src/lvtextfm.cpp",
+        "int alignment, int rightIndent=0, bool hasInlineBoxes=false",
+        "int alignment, int rightIndent, bool hasInlineBoxes, int minSpaceWidth",
+    ),
+    (
+        "crengine/src/lvtextfm.cpp",
+        "alignLine( frmline, align, rightIndent, hasInlineBoxes );",
+        "alignLine( frmline, align, rightIndent, hasInlineBoxes, minSpaceWidth );",
+    ),
+    // Leave CJK inter-character justification alone. Otherwise, if a space
+    // would more than double, keep normal spacing and align to paragraph start.
+    (
+        "crengine/src/lvtextfm.cpp",
+        "                if ( addSpacePoints>0 ) {",
+        r#"                bool tooLoose = minSpaceWidth && extraSpace > minSpaceWidth * addSpacePoints;
+                // m_has_cjk describes the paragraph. Only exempt lines with CJK words.
+                if ( tooLoose && m_has_cjk ) {
+                    for ( int w=0; w<frmline->word_count; w++ ) {
+                        if ( frmline->words[w].flags & LTEXT_WORD_IS_CJK ) {
+                            tooLoose = false;
+                            break;
+                        }
+                    }
+                }
+                if ( tooLoose ) {
+                    if ( m_para_dir_is_rtl )
+                        frmline->x += extraSpace;
+                }
+                else if ( addSpacePoints>0 ) {"#,
+    ),
     // Don't apply first-line paragraph text-indent to standalone images
     // (e.g. <p><img/></p> when Paragraphs is Indent/Both or Book styles is
     // off). crengine caps inline images to the full block width without
@@ -1466,8 +1659,9 @@ const CRENGINE_FIXES: &[(&str, &str, &str)] = &[
     // layouts invalidate cleanly (0x0037: FriBidi; 0x0038: no indent on
     // centered paragraphs; 0x0039: non-linear-combining test; 0x003A: small
     // caps synthesized outside full shaping; 0x003B: object-fit; 0x003C:
-    // crengine 5c7c6e02, whose own layout changes didn't bump it).
-    ("crengine/src/lvtinydom.cpp", "#define FORMATTING_VERSION_ID 0x0036", "#define FORMATTING_VERSION_ID 0x003C"),
+    // crengine 5c7c6e02, whose own layout changes didn't bump it; 0x003D:
+    // bounded justification moves cached inline boxes, 0x003E: per-line CJK exemption).
+    ("crengine/src/lvtinydom.cpp", "#define FORMATTING_VERSION_ID 0x0036", "#define FORMATTING_VERSION_ID 0x003E"),
     // HarfBuzz light and FreeType shaping draw the original codepoints, so a
     // font's own 'smcp' never applies there and font-variant: small-caps came
     // out as plain lowercase. Synthesize small caps unless shaping is full.
@@ -1621,6 +1815,26 @@ const CRENGINE_SOURCES: &[&str] = &[
     "textlang.cpp",
     "txtselector.cpp",
     "wordfmt.cpp",
+];
+
+/// libjpeg-turbo's arm64 SIMD_SOURCES (its simd/CMakeLists.txt), under
+/// simd/arm/; simd/jsimd.c dispatches to them.
+const JPEG_NEON_SOURCES: &[&str] = &[
+    "aarch64/jchuff-neon.c",
+    "aarch64/jsimdcpu.c",
+    "jccolor-neon.c",
+    "jcgray-neon.c",
+    "jcphuff-neon.c",
+    "jcsample-neon.c",
+    "jdcolor-neon.c",
+    "jdmerge-neon.c",
+    "jdsample-neon.c",
+    "jfdctfst-neon.c",
+    "jfdctint-neon.c",
+    "jidctfst-neon.c",
+    "jidctint-neon.c",
+    "jidctred-neon.c",
+    "jquanti-neon.c",
 ];
 
 /// libjpeg-turbo's JPEG_SOURCES (its CMakeLists.txt), plus arithmetic decoding.

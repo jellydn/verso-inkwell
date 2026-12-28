@@ -90,9 +90,10 @@ asleep.
   tap zones, page layout, KOReader import (when KOReader is installed) and
   gestures. The language button at the top of Welcome changes the interface
   language (see [Settings](#11-settings-sleep-screen-and-problem-reports)).
-  Folders that hold books are found and ticked for you. Every choice is saved
-  right away, and you can skip any step. To go through setup again,
-  use **Settings → Help → Run setup again**.
+  Folders that hold books are found and ticked for you. On a Kobo or Tolino,
+  DRM-free books from its store are included too, so you don't need to add
+  their folder. Every choice is saved right away, and you can skip any step. To
+  go through setup again, use **Settings → Help → Run setup again**.
 - **Uninstall:** if you want to keep your progress, highlights, notes and
   exports, first copy `verso/data/` (`/mnt/us/verso/data/`) somewhere safe.
   Then, over USB, delete `verso`, `extensions/verso`, `documents/Verso.sh` and
@@ -630,9 +631,9 @@ settings. While Verso is open, only Verso's Auto counts. The Kindle's setting
 comes back when you leave Verso.
 
 **Orientation** (also in **Settings → Display**) shows four arrows: tap the one
-on the side that should be the top. Oasis Kindles and the Kindle Scribe 2
-also have **Auto-rotate**, which turns the screen to follow the way you hold
-the Kindle. It has four choices:
+on the side that should be the top. Oasis Kindles, the Kindle Scribe (2022)
+and the Kindle Scribe 2 also have **Auto-rotate**, which turns the screen to
+follow the way you hold the Kindle. It has four choices:
 
   - **Off** (the default) keeps the screen the way the arrows set it.
   - **Portrait** keeps the screen tall and only turns it upside down. Use it
@@ -726,8 +727,9 @@ read. Verso can leave them out.
   works whether the switch is on or off. PDFs and comics don't have it.
 - **What changes:** the percentage, the progress line, the time left, and the
   page numbers and totals count only the rest of the book. The book is marked
-  **Finished** when you reach the last page that counts. A page that also has
-  some counted text still counts.
+  **Finished** when you reach the last page that counts. Turning pages in
+  left-out notes after it doesn't mark the book. A page that also has some
+  counted text still counts.
 - **What stays the same:** page numbers on highlights and in exports still count
   every page. So do publisher's page numbers, generated pages and the
   *Book page* bar item: generated pages count all of the book's text,
@@ -781,6 +783,8 @@ books reopen instantly.
   - **Format tab:** **Word spacing** (50 to 200%), **Alignment** (the book's
     own, *Left* or *Justify*) and **Paragraphs** (the book's own, *Indent*,
     *Spaced* or *Both*). Hold `−` or `+` beside a number to keep changing it.
+    When justifying a line would more than double the spaces between words,
+    Verso keeps normal spacing on that line and leaves the far edge uneven.
     *Indent* and *Both* indent a paragraph only when it follows another one,
     as printed books do. The first paragraph after a heading stays flush.
     Centered and right-aligned lines are never indented, so chapter numbers and
@@ -789,10 +793,10 @@ books reopen instantly.
     between paragraphs for *Spaced* and *Both*, from 20 to 200% of the text
     size. The default is 60%. It is grayed out for the other Paragraphs
     choices.
-  - **Book margins** (on the Format tab, on by default): many books add page
-    margins of their own on top of Verso's. Turn this off to remove them, so
-    that only the margins you set in **Layout** apply. Margins the book puts on
-    individual parts, such as quotations, stay.
+  - **Book margins** (on the Format tab, off by default): many books add page
+    margins of their own on top of Verso's. While this is off, only the margins
+    you set in **Layout** apply. Turn it on to add the book's margins. Margins
+    the book puts on individual parts, such as quotations, stay either way.
   - **Book line spacing** (on the Format tab, on by default): many books set a
     line spacing of their own, and your **Line spacing** is applied on top of
     it. The same percentage can then look different from book to book. Turn this
@@ -838,7 +842,7 @@ books reopen instantly.
   also hold the bottom bar to open it. When the bottom bar is off, holding the
   progress line at the bottom works too.
   - **Top bar** (off by default) and **Bottom bar** (on by default, showing the
-    chapter title, page / total and percent) each have three slots: left,
+    chapter title, book page and percent) each have three slots: left,
     centre and right. Tap any slot to choose what goes there (such as chapter
     or book title, pages or time left, percent, clock or battery) or *Nothing*.
     The chapter title is the title of the deepest Contents entry you're in.
@@ -887,7 +891,7 @@ books reopen instantly.
     rotate the Kindle or switch this off, so it may sit beside other text.
 - **Page numbers** (**Settings → Reading → Pages**) chooses whether
   Contents, the Reader Menu, the Notes list, Search results and the Back pill
-  show *Screen pages* (default) or *Book pages*. *Book pages* uses the
+  show *Screen pages* or *Book pages* (default). *Book pages* uses the
   publisher's page numbers when the book has them. A book without them gets
   generated pages instead: one generated page per **Characters per page**
   characters of the book's text, so the numbers stay the same when you
@@ -1237,11 +1241,12 @@ While connected, calibre can also:
 - list the books it sent, and mark them as on the device in its library;
 - send a book again after you change its details, which replaces the file and
   keeps your reading position;
-- delete books from the Kindle, from calibre's **Device** view.
+- delete books from the Kindle, from calibre's **Device** view. A subfolder
+  that this leaves empty is deleted too.
 
 Books calibre sent to the Kindle earlier over USB or an MTP app are
-recognised too, as long as they're in the folder Verso sends books to. Calibre
-then won't send them again as copies.
+recognised too, as long as they're in the folder Verso sends books to or in one
+of its subfolders. Calibre then won't send them again as copies.
 
 The **Calibre** settings page has these options:
 
@@ -1253,9 +1258,11 @@ The **Calibre** settings page has these options:
 - **Password:** if you set a password in calibre's wireless connection
   settings, type the same one here.
 - **Send books to:** the folder that new books go into. By default it's a
-  folder called **Calibre** in your first library folder. Every book goes
-  straight into this folder, without author folders. When a file of the same
-  name is already there, the new book gets a number after its name.
+  folder called **Calibre** in your first library folder. Books go into
+  subfolders of it, such as one for each author, as calibre arranges them. To
+  send every book straight into this folder, turn off **Use sub-folders** in
+  calibre's settings for the wireless device. When a file of the same name is
+  already there, the new book gets a number after its name.
 
 Calibre sends only the kinds of book Verso can open. If a book is too large
 for the free space, calibre shows that it wasn't sent. The connection isn't
@@ -1553,6 +1560,8 @@ day, and not below 20% battery unless the Kindle is charging.
   plain text on the screen says *Verso couldn't finish switching versions* for
   8 seconds, and a problem report is saved. Free some space or restart the
   Kindle and try again, or install Verso again from its zip or KPM package.
+- **Your settings:** when an update changes a default, people who already used
+  Verso keep their earlier values. Only a new install gets the new ones.
 - **Release notes:** an update offer shows the release notes, split into pages
   when they're long (swipe, or use ‹ and ›). The first time Verso opens after
   an update, **What’s new** shows the notes for up to five versions since the
@@ -1811,6 +1820,10 @@ screen over its own lock screen, the same as without Verso. After you enter
 the passcode, Verso comes back to the book or page you were on, usually within
 a second.
 
+Recent Kobos and Tolinos, such as the Clara BW, Libra Colour and Shine 5, can't
+fully sleep while they are plugged in. Verso still shows the sleep screen and
+turns the light off. The device goes fully to sleep once you unplug it.
+
 ### Problem reports
 
 To save a problem report, use **Settings → Help → Create problem report**, or
@@ -1850,3 +1863,42 @@ read through the text file before sharing it publicly.
 - **Wi-Fi transfer** uses plain HTTP on your local network. By default it is
   protected only by the pairing code, and with **Require code** off it isn't
   protected at all, so use it only on networks you trust.
+
+---
+
+## 13. The Android app
+
+The sections above describe Verso on Kindle and Kobo. This one covers getting
+started with the Android app.
+
+### First launch
+
+A new install opens a setup of six screens. **Next** always works, so you can
+go through without choosing anything. Every choice is saved right away.
+
+1. **Find your books:** choose a folder on your phone. Verso reads the books
+   there and leaves the files in place. You can also choose one later. The next
+   screens show how many books Verso has found.
+2. **Make it yours:** choose light or dark, the app theme and the reading theme.
+   **Turn off animations** helps on e-ink phones and tablets.
+3. **Comfortable reading:** choose the text size, typeface and whether the
+   volume buttons turn pages.
+4. **Look up anything:** try the dictionary, Wikipedia and Translate on a sample
+   passage, even without a connection. You can also download an offline
+   dictionary here.
+5. **Meet Readalouds:** play a short sample and choose how the spoken sentence
+   is highlighted. You can also download a whole Readaloud to try.
+6. **In a book:** choose your tap zones and see where to find the menu,
+   bookmarks and sync. It also shows how **Return to page** takes you back after
+   you jump elsewhere in a book. Then tap **Start reading**.
+
+A download you start during setup carries on when you move to the next screen.
+If you open a book in Verso from another app, the book opens and setup ends.
+
+### With no books yet
+
+Home offers **Choose a folder** and **Open a file**.
+
+The sample Readaloud is *The Strange Case of Dr Jekyll and Mr Hyde*, about
+46 MB. While your library is empty, **Library** offers it too. It is listed
+under all books and under the audiobook filter.

@@ -30,8 +30,8 @@
 //! rule itself reads sysfs first (`kobo_power::plugged`).
 //!
 //! The light (`kobo_light.rs`, `light.rs`) starts at Nickel's level until
-//! main sets the one Verso kept in its settings. It ramps off when a sleep
-//! starts, back on in `resume`, and goes off at power-off.
+//! main sets the one Verso kept in its settings. It ramps off once the
+//! sleep screen is up, back on in `resume`, and goes off at power-off.
 //!
 //! Wi-Fi (`wifi/mod.rs`, `kobo_wifi.rs`) is the keeper's; the keeper turns
 //! it off when the app goes to sleep, and the first suspend of a sleep and
@@ -61,11 +61,9 @@ use super::kobo_sleep::{Action, Sleeper, Timeouts};
 use super::remote::Gate;
 use super::touch::Mapping;
 use super::waveform::{Column, GRAYSCALE_8BIT_INVERTED};
-use super::{
-    Battery, DeviceInfo, DeviceModel, Event, FrameCheck, Frontlight, Orientation, Platform, Update, Waker,
-    kobo_profiles,
-};
+use super::{DeviceInfo, DeviceModel, Event, FrameCheck, Frontlight, Orientation, Platform, Update, kobo_profiles};
 use crate::gfx::Canvas;
+use verso_core::device::{Battery, Waker};
 
 /// FBInk's canonical upright rotation (`FB_ROTATE_UR`), which keeps the
 /// touch transform the same on every model.
@@ -207,9 +205,9 @@ impl Kobo {
             None => format!("model: not in the profile table, {} (untested), {:?}", model.name, caps.column),
         };
         let color = if display.session.has_color_panel && display.session.bpp == 32 {
-            crate::gfx::ColorMode::Color32
+            verso_core::gfx::ColorMode::Color32
         } else {
-            crate::gfx::ColorMode::Gray8
+            verso_core::gfx::ColorMode::Gray8
         };
         let info = DeviceInfo {
             name: display.name.clone(),
@@ -307,6 +305,10 @@ impl Kobo {
                     self.queue.push_back(Event::Wake);
                     None
                 }
+                Action::Darken => {
+                    self.darken();
+                    self.sleeper.darkened(Instant::now())
+                }
                 Action::Prepare { first } => {
                     if first {
                         self.start_sleep();
@@ -331,19 +333,23 @@ impl Kobo {
         }
     }
 
-    /// The first suspend of a sleep: the light and Wi-Fi off, the power-off
-    /// alarm, and no key repeat from a closed cover. The light goes first:
-    /// the Wi-Fi off may wait for a switch that's running.
-    fn start_sleep(&mut self) {
+    /// The sleep screen is up: the light off, and no key repeat from a closed
+    /// cover, also when a cable then keeps a MediaTek device from suspending.
+    fn darken(&mut self) {
         if let Some(light) = &mut self.light {
             light.ramp_off();
         }
+        for source in self.keys.iter_mut().filter(|s| s.has_cover()) {
+            source.set_repeat(false);
+        }
+    }
+
+    /// The first suspend of a sleep: Wi-Fi off (after the light, since it may
+    /// wait for a switch that's running) and the power-off alarm.
+    fn start_sleep(&mut self) {
         super::wifi::off_before_sleep();
         if let Some(after) = self.sleeper.timeouts().power_off {
             self.alarm = suspend::set_alarm(after).inspect_err(|e| log::warn!("setting the power-off alarm: {e}")).ok();
-        }
-        for source in self.keys.iter_mut().filter(|s| s.has_cover()) {
-            source.set_repeat(false);
         }
     }
 
@@ -703,7 +709,7 @@ impl Platform for Kobo {
                 l.due()
             });
             if std::mem::take(&mut self.sleep_screen) && self.sleeper.drawing() {
-                let action = self.sleeper.screen_shown(Instant::now());
+                let action = self.sleeper.screen_shown();
                 self.act(action);
             }
             if let Some(e) = self.queue.pop_front() {
