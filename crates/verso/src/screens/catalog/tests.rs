@@ -1014,7 +1014,11 @@ fn open_right_after_a_download_returns_the_book_add_book_returned() {
     let open_rect = page.sheet.as_ref().unwrap().open_button.rect();
     let action = tap(&mut page, &t, open_rect);
     match action {
-        Action::OpenBook(book) => assert_eq!(*book, added, "the book add_book returned opens"),
+        // The same book, not the same record: the library may have published
+        // it since, with its cover ready.
+        Action::OpenBook(book) => {
+            assert_eq!((&book.id, &book.path), (&added.id, &added.path), "the book add_book returned opens")
+        }
         _ => panic!("*Open* asks to open the downloaded book"),
     }
     let sheet = page.sheet.as_ref().expect("the sheet stays open pending App's acceptance");
