@@ -318,6 +318,9 @@ impl Library {
             // Asked before its results are taken, so the last of them come
             // before `WorkerGone`.
             let core_stopped = self.worker.is_stopped();
+            // Before the snapshot: the jobs publish a change before they report
+            // it, so the index left here holds every change these events report.
+            let reported = self.bridge.drain();
             let mut events = Vec::new();
             {
                 let mut state = self.state.lock_unpoisoned();
@@ -368,7 +371,7 @@ impl Library {
             if let Some(home) = self.ready_home.lock_unpoisoned().take() {
                 events.push(LibraryEvent::Home { home });
             }
-            events.extend(self.bridge.drain());
+            events.extend(reported);
             for event in &events {
                 match event {
                     LibraryEvent::WorkerGone { worker: LibraryWorker::Job } => {
