@@ -375,7 +375,7 @@ fn run() -> Result<i32> {
     // Auto brightness: no sensor check here (the probe hasn't landed yet;
     // the backend gates on it), and off by default.
     platform.set_auto_brightness(settings.auto_brightness);
-    platform.set_sleep_after(Duration::from_secs(u64::from(settings.sleep_after_minutes) * 60));
+    platform.set_sleep_after(settings.sleep_after());
     let info = platform.info().clone();
     let store = store
         .with_color(info.color)

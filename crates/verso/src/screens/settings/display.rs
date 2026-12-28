@@ -71,9 +71,6 @@ impl DisplayPage {
     }
 }
 
-/// Sleep after's choices, in minutes (`Settings::sleep_after_minutes`).
-const SLEEP_AFTER_MINUTES: [u16; 5] = [5, 10, 15, 30, 60];
-
 impl Page for DisplayPage {
     fn id(&self) -> PageId {
         PageId::Display
@@ -124,12 +121,12 @@ impl Page for DisplayPage {
                 .opens(PageId::SleepScreen),
         ];
         if store.has_own_sleep() {
-            let selected = SLEEP_AFTER_MINUTES.iter().position(|&m| m == s.sleep_after_minutes);
+            let selected = Settings::SLEEP_AFTER_MINUTES.iter().position(|&m| m == s.sleep_after_minutes);
             pages.push(
                 Row::choice(
                     "sleep_after",
                     l10n.t("display-sleep-after"),
-                    SLEEP_AFTER_MINUTES.map(|m| l10n.fmt("duration-min", &[("minutes", m.into())])),
+                    Settings::SLEEP_AFTER_MINUTES.map(|m| l10n.fmt("duration-min", &[("minutes", m.into())])),
                     selected,
                 )
                 .note(l10n.t("display-sleep-after-note"))
@@ -162,9 +159,9 @@ impl Page for DisplayPage {
                 return if saved { Action::AutoRotate(mode) } else { Action::None };
             }
             ("sleep_after", RowEvent::Choose(i)) => {
-                let minutes = SLEEP_AFTER_MINUTES[i];
+                let minutes = Settings::SLEEP_AFTER_MINUTES[i];
                 if save(store, cx, "settings-what-sleep-after", |s| s.sleep_after_minutes = minutes) {
-                    return Action::SleepAfter(std::time::Duration::from_secs(u64::from(minutes) * 60));
+                    return Action::SleepAfter(store.settings().sleep_after());
                 }
             }
             ("interface", RowEvent::Tap) => {

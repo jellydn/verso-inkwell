@@ -147,6 +147,17 @@ impl Header {
         self.all(kind).find(|s| !s.is_empty()).unwrap_or_default()
     }
 
+    /// The first EXTH record of `kind` with text, trimmed but with its line
+    /// breaks kept: a plain-text description's paragraphs.
+    fn first_as_written(&self, kind: u32) -> String {
+        self.exth
+            .iter()
+            .filter(|(k, _)| *k == kind)
+            .map(|(_, data)| self.text(data).trim().to_owned())
+            .find(|s| !s.is_empty())
+            .unwrap_or_default()
+    }
+
     /// The image record an EXTH offset (201 cover, 202 thumbnail) points to.
     fn image(&self, kind: u32) -> Option<usize> {
         let (_, data) = self.exth.iter().find(|(k, d)| *k == kind && d.len() == 4)?;
@@ -180,7 +191,7 @@ pub fn read_metadata(path: &Path) -> Result<Metadata> {
     for subject in header.all(105) {
         super::push_subject(&mut m.subjects, &subject);
     }
-    m.synopsis = Some(!strip_html(&header.first(103)).is_empty());
+    m.synopsis = Some(super::epub::has_text(&header.first_as_written(103)));
     m.cover = [201, 202]
         .into_iter()
         .filter_map(|kind| header.image(kind))
@@ -200,11 +211,18 @@ pub fn read(path: &Path) -> Result<Metadata> {
     Ok(metadata)
 }
 
-/// The description (EXTH 103) as plain text; `None` when it has none.
+/// The description (EXTH 103) as written, often HTML, like an EPUB's
+/// (`epub::synopsis`); `None` when it has no text.
 pub fn synopsis(path: &Path) -> Result<Option<String>> {
     let header = Header::read(&mut Database::open(path)?)?;
-    let text = strip_html(&header.first(103));
-    Ok((!text.is_empty()).then_some(text))
+    let description = header.first_as_written(103);
+    if !super::epub::has_text(&description) {
+        return Ok(None);
+    }
+    // EXTH holds raw text, where an EPUB's XML reader has already decoded
+    // entities: without tags the sheet shows it as plain text and would
+    // escape `&amp;` again.
+    Ok(Some(if description.contains('<') { description } else { decode_entities(&description) }))
 }
 
 /// The image record `id` (`Metadata::cover`), refusing one over `limit` bytes.
@@ -313,9 +331,17 @@ fn palmdoc(input: &[u8], out: &mut Vec<u8>) -> Result<()> {
     Ok(())
 }
 
-/// The text of a piece of HTML: every tag a word break, the content of
+/// `text` with the entities a plain-text description uses decoded, `&amp;`
+/// last so `&amp;lt;` stays `&lt;`.
+fn decode_entities(text: &str) -> String {
+    text.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&#39;", "'").replace("&amp;", "&")
+}
+
+/// The text of a book's HTML for language detection: every tag a word break, the content of
 /// `head`, `style` and `script` dropped, entities other than `&amp;`, `&lt;`,
-/// `&gt;` and `&quot;` read as spaces, and whitespace collapsed.
+/// `&gt;` and `&quot;` read as spaces, and whitespace collapsed. Not
+/// `dictionary::html_blocks`: a sample ends where its last record does, often
+/// mid-tag, and only its words matter.
 fn strip_html(html: &str) -> String {
     let mut text = String::with_capacity(html.len());
     let mut rest = html;
@@ -406,6 +432,15 @@ mod tests {
     }
 
     #[test]
+    fn a_plain_description_keeps_its_paragraphs_and_decodes_entities_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let exth: &[(u32, &[u8])] = &[(103, b"  Fish &amp; Chips &amp;lt;3\n\nSecond.  ")];
+        let path = book(dir.path(), exth, &[b"text"], false);
+        assert_eq!(synopsis(&path).unwrap().as_deref(), Some("Fish & Chips &lt;3\n\nSecond."));
+        assert_eq!(read_metadata(&path).unwrap().synopsis, Some(true));
+    }
+
+    #[test]
     fn metadata_comes_from_exth_with_the_cover_record() {
         let dir = tempfile::tempdir().unwrap();
         let exth: &[(u32, &[u8])] = &[
@@ -424,7 +459,7 @@ mod tests {
         );
         assert_eq!((m.cover.as_deref(), m.synopsis, m.drm_protected), (Some("2"), Some(true), false));
         assert_eq!(cover(&path, "2", 1024).unwrap(), b"\x89PNG cover");
-        assert_eq!(synopsis(&path).unwrap().as_deref(), Some("Two friends & a picnic ."));
+        assert_eq!(synopsis(&path).unwrap().as_deref(), Some("<p>Two friends &amp; a <b>picnic</b>.</p>"));
     }
 
     #[test]
