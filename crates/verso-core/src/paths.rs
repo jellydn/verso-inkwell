@@ -54,7 +54,7 @@ pub struct CorePaths {
     /// The folder in `font_dirs` whose subfolders are font packs.
     pub font_packs: Option<PathBuf>,
     /// The user's folder in `font_dirs` whose subfolders are scanned too, one
-    /// family each (Inkwell's `/mnt/us/fonts/<Family>/`). Fork only.
+    /// family each. A subfolder named like a family a pack has is skipped.
     pub user_font_folders: Option<PathBuf>,
     /// KOReader's folder, where it would be installed; None where there is no
     /// KOReader.
