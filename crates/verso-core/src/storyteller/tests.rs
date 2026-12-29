@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use super::client::*;
 use super::downloads::*;
-use super::{Edition, StorytellerSource};
+use super::{Edition, StorytellerSource, is_uuid};
 use crate::device::Waker;
 use crate::library::format::AudioBooks;
 use crate::library::intake::FREE_SPACE_RESERVE;
@@ -266,7 +266,7 @@ struct Bench {
 impl Bench {
     fn new() -> Self {
         let dir = tempfile::tempdir().unwrap();
-        let books = dir.path().canonicalize().unwrap().join("books");
+        let books = crate::disk::real(dir.path()).unwrap().join("books");
         std::fs::create_dir_all(&books).unwrap();
         let store = Store::at(dir.path().join("data"));
         store.edit_config(|c| c.library_folders = vec![books.clone()]);
@@ -346,7 +346,7 @@ impl Bench {
                 if path.is_dir() {
                     folders.push(path);
                 } else {
-                    found.push(path.strip_prefix(&self.books).unwrap().to_string_lossy().into_owned());
+                    found.push(path.strip_prefix(&self.books).unwrap().to_string_lossy().replace('\\', "/"));
                 }
             }
         }
