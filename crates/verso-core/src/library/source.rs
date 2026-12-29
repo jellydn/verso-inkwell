@@ -306,8 +306,10 @@ impl Provider {
         }
         let opener = self.opener.clone();
         self.dispatch(Box::new(move || {
-            let _place = place;
-            let _ = tx.send(call(&*opener));
+            let answer = call(&*opener);
+            // Free before the answer: its caller may ask again at once.
+            drop(place);
+            let _ = tx.send(answer);
         }))
     }
 
