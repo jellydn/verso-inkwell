@@ -18,14 +18,16 @@
 //! home screen's own `wlan` script when it has one (Inkwell's
 //! `/usr/local/bin/wlan`). The PW4's Broadcom driver does not survive a
 //! suspend while loaded, and only a reboot frees it; `wlan` unloads and
-//! reloads it, and restarts wpa_supplicant and udhcpc. Wi-Fi goes down once
-//! for a sleep and stays down while a refused suspend (the USB cable in) is
-//! retried, so the driver is not cycled every retry; it comes back after a
-//! resume, at the wake, or when Verso exits. `up` returns at once and
-//! finishes in the background. A `down` that fails skips the suspend, as
-//! Inkwell's own sleep does, and the sleep machine tries again. A `down`
-//! that works settles once more before the suspend, so a press made while
-//! it ran (up to seconds) wakes the book instead of being lost.
+//! reloads it, and restarts wpa_supplicant and udhcpc. Wi-Fi comes back
+//! after a resume, after a refused suspend (EBUSY: a press during it, or the
+//! USB cable in), at the wake, or when Verso exits. Each retry takes it down
+//! again: kept down across a refused suspend, later `wlan` calls all failed
+//! on a PW4 (#17), so the driver is cycled every retry instead. `up`
+//! returns at once and finishes in the background. A `down` that fails
+//! skips the suspend, as Inkwell's own sleep does, and the sleep machine
+//! tries again. A `down` that works settles once more before the suspend,
+//! so a press made while it ran (up to seconds) wakes the book instead of
+//! being lost.
 
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
@@ -182,10 +184,12 @@ impl OwnSleep {
                             self.ignore_keys_until = Some(now + AFTER_RESUME);
                             self.sleeper.woke(now)
                         }
-                        // A busy driver, or the USB cable in: stays on the
-                        // sleep screen and tries again.
+                        // A busy driver, a press during the suspend or the USB
+                        // cable in: stays on the sleep screen and tries again,
+                        // with Wi-Fi back up meanwhile (#17).
                         Err(e) => {
                             log::info!("suspend refused: {e}");
+                            self.wifi_up();
                             self.sleeper.suspended(Err(()), Instant::now())
                         }
                     }
