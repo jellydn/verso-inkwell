@@ -55,10 +55,11 @@ want to keep them (see
 
 Verso can read your books where they are, or keep its own copy.
 
-- **Choose a folder:** Verso reads the books in it and in its subfolders, in
-  place. The first launch offers this. Later, use **Settings → Home and
-  Library → Files and discovery → Choose a folder**, or **Add books** on an
-  empty Home. You can choose more than one folder.
+- **Add a folder:** Verso reads the books in it and in its subfolders, in
+  place. The first launch offers this. Later, tap **Add** in **Library** and
+  choose **Add a folder**. It is also in **Settings → Home and Library → Files
+  and discovery**. You can add more than one folder, and adding one never
+  replaces another.
 - **Import single books:** in **Library**, tap **Add** and choose **Import
   books**.
 - **Open or share from another app:** in your files app, browser or email, open
@@ -114,8 +115,8 @@ The **View** button lets you:
   added**;
 - **Select** several books at once.
 
-The **Add** button offers **Import books** and **New collection**. Inside a chosen
-folder it can also make a **New folder**.
+The **Add** button offers **Import books**, **Add a folder** and **New collection**.
+Inside a folder you added it can also make a **New folder**.
 
 ### Book actions
 
@@ -278,6 +279,10 @@ translation** and tap **Download** next to the ones you want. Once installed,
 they work offline. Downloading needs the internet, and at least 20% battery or
 a charger.
 
+With a Japanese StarDict dictionary, Verso also finds conjugated words. Holding
+飲 in 飲んでいた shows the entry for 飲む. For a very long form, select the whole
+word instead.
+
 Verso shows the definition from the first dictionary in your list that has the
 word. Move dictionaries up or down to change the order. **Dictionary groups**
 give certain languages their own set. You can also make the definition text
@@ -404,7 +409,8 @@ A browser or password sign-in ends if you don't use it for about 30 days. Verso
 then asks you to sign in again.
 
 Verso can also sync your reading and listening position with the server. When
-another device has a newer position, Verso asks before it moves there.
+another device has a newer position, Verso asks before it moves there. It
+doesn't send your own position until you answer.
 
 ---
 

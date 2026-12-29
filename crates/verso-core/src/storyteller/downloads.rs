@@ -35,8 +35,7 @@ use std::time::Instant;
 use zip::ZipArchive;
 
 use super::client::{Client, Error, Login};
-use super::is_uuid;
-use super::{Edition, StorytellerSource};
+use super::{Edition, StorytellerSource, is_uuid};
 use crate::device::Waker;
 use crate::download::Pacer;
 use crate::library::audiobook::{MAX_BYTES, MAX_TRACKS, TrackFile, cover_rank};

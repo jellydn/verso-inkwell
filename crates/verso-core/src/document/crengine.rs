@@ -15,6 +15,7 @@ use anyhow::{Context, Result, bail};
 use crengine_sys as sys;
 
 const MARKDOWN_CSS: &str = include_str!("markdown.css");
+const TEXT_CSS: &str = include_str!("text.css");
 
 use super::{
     Document, FontFace, Layout, Link, Metadata, Note, Opening, PageInfo, PageLink, PageList, PageMap, PageMapEntry,
@@ -468,10 +469,15 @@ impl CreEngine {
             if sys::verso_cre_set_stylesheet_file(raw, css.as_ptr()) != 0 {
                 log::warn!("could not load {}", css_path.display());
             }
-            if markdown.is_some() {
-                let md_css = CString::new(MARKDOWN_CSS)?;
-                if sys::verso_cre_append_stylesheet(raw, md_css.as_ptr()) != 0 {
-                    log::warn!("could not append Markdown stylesheet");
+            let extra_css = match format {
+                Some(BookFormat::Markdown) => Some(MARKDOWN_CSS),
+                Some(BookFormat::Text) => Some(TEXT_CSS),
+                _ => None,
+            };
+            if let Some(extra_css) = extra_css {
+                let extra_css = CString::new(extra_css)?;
+                if sys::verso_cre_append_stylesheet(raw, extra_css.as_ptr()) != 0 {
+                    log::warn!("could not append the {format:?} stylesheet");
                 }
             }
             sys::verso_cre_set_shaping(
@@ -1249,7 +1255,8 @@ impl CreDocument {
         unsafe { sys::verso_cre_progress(self.raw) }.clamp(0, 10000) as u32
     }
 
-    #[cfg(test)]
+    /// The text offset at the top of the current page, counting the book's
+    /// text if it hasn't been yet; None on the saved page before then.
     pub fn text_offset(&mut self) -> Option<u64> {
         if self.current_page() == 0 {
             return Some(0);
