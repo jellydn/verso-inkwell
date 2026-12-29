@@ -44,6 +44,7 @@ mod kindle_light;
 #[cfg(any(feature = "kindle", test))]
 #[cfg_attr(not(feature = "kindle"), allow(dead_code))]
 mod kindle_profiles;
+// Kindle only, and in host tests: its sleep machine needs no device.
 #[cfg(feature = "kobo")]
 mod kobo;
 #[cfg(any(feature = "kobo", test))]
@@ -68,6 +69,10 @@ mod light_trace;
 pub mod mdns;
 #[cfg_attr(not(feature = "kindle"), allow(dead_code))]
 mod motion;
+#[cfg(any(feature = "kindle", test))]
+#[cfg_attr(not(feature = "kindle"), allow(dead_code))]
+#[path = "kindle/own_sleep.rs"]
+mod own_sleep;
 #[cfg(any(feature = "kindle", test))]
 mod power;
 #[cfg(any(feature = "kindle", feature = "kobo", test))]
