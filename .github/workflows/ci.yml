@@ -54,7 +54,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest]
+        # Fork only: macos-latest never gets a runner here and is cancelled
+        # after 15 minutes in the queue. Upstream keeps it.
+        os: [windows-latest]
     steps:
       - name: Checkout
         uses: actions/checkout@v7
