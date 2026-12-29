@@ -703,6 +703,16 @@ pub fn wifi_chip(on: bool) -> bool {
     }
 }
 
+/// Powers an Allwinner Kobo's Bluetooth chip off (`verso
+/// --bluetooth-chip-off`, for the launcher). False when it failed or there
+/// is no such switch.
+pub fn bluetooth_chip_off() -> bool {
+    #[cfg(feature = "kobo")]
+    return kobo::bluetooth_chip_off();
+    #[cfg(not(feature = "kobo"))]
+    false
+}
+
 /// Restores the framebuffer's bit depth (called by the Kobo launcher on
 /// crash cleanup; Verso doesn't change it on a Kindle).
 pub fn restore_fb_bpp(value: u32) {

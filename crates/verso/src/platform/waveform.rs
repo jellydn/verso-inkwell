@@ -35,6 +35,10 @@ pub enum Column {
     Kobo {
         full_reagl: bool,
     },
+    /// Kobo's Allwinner ("sunxi") driver (Sage, Epos 3, Elipsa). Light is as
+    /// on the i.MX Kobos. Dark uses `GLK16` for `GLKW16`, which FBInk
+    /// lacks here and would silently send as `GL16`.
+    Sunxi,
 }
 
 /// How far out the MediaTek Kobo driver's refresh regions are aligned: it
@@ -64,6 +68,8 @@ pub enum Waveform {
     Dunm,
     Gl16,
     Glkw16,
+    /// `GLKW16`'s name in the Allwinner driver.
+    Glk16,
     Reagl,
     Glrc16,
     Glrck16,
@@ -82,6 +88,7 @@ impl Waveform {
             Self::Dunm => fb::WFM_MODE_INDEX_E_WFM_DUNM,
             Self::Gl16 => fb::WFM_MODE_INDEX_E_WFM_GL16,
             Self::Glkw16 => fb::WFM_MODE_INDEX_E_WFM_GLKW16,
+            Self::Glk16 => fb::WFM_MODE_INDEX_E_WFM_GLK16,
             Self::Reagl => fb::WFM_MODE_INDEX_E_WFM_REAGL,
             Self::Glrc16 => fb::WFM_MODE_INDEX_E_WFM_GLRC16,
             Self::Glrck16 => fb::WFM_MODE_INDEX_E_WFM_GLRCK16,
@@ -246,7 +253,8 @@ pub enum DarkPictures {
 /// The dark mode settings `plan_refresh` needs.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct DarkRefresh {
-    /// `GLKW16` uses `UPDATE_MODE_FULL` (every pixel in the area redraws).
+    /// `GLKW16` (`GLK16` on sunxi) uses `UPDATE_MODE_FULL` (every pixel in the
+    /// area redraws).
     pub full_updates: bool,
     pub pictures: DarkPictures,
 }
@@ -275,6 +283,9 @@ pub struct RefreshPlan {
 /// waveforms (`DU` / `GL16` / `REAGL` / `GC16` or color equivalents) with
 /// `UPDATE_MODE_PARTIAL` for non-`Full`. `DUNM` is gated on `caps.is_mtk`
 /// because FBInk maps `DUNM` to `AUTO` on i.MX.
+///
+/// `Column::Sunxi` follows the Kobo rules, never FULL for a waveform's sake,
+/// with `GLK16` wherever dark mode would send `GLKW16`.
 ///
 /// Light mode ignores `dark`. `Clean` is `Full` in light mode. On a dark
 /// canvas it keeps the GC-class waveform (pre-flipped pictures are bright and
@@ -355,6 +366,7 @@ fn plan_waveform(
         return RefreshPlan { waveform, is_flashing, mark_flash_fence };
     }
 
+    let eclipse = if caps.column == Column::Sunxi { Waveform::Glk16 } else { Waveform::Glkw16 };
     let waveform = match mode {
         RefreshMode::Fast => {
             if caps.is_mtk && kindle {
@@ -363,12 +375,12 @@ fn plan_waveform(
                 Waveform::Du
             }
         }
-        RefreshMode::Ui => Waveform::Glkw16,
+        RefreshMode::Ui => eclipse,
         RefreshMode::Page => {
             if caps.has_color_panel && kindle {
                 Waveform::Glrck16
             } else {
-                Waveform::Glkw16
+                eclipse
             }
         }
         RefreshMode::Clean | RefreshMode::Full => {
@@ -379,8 +391,32 @@ fn plan_waveform(
             }
         }
     };
-    let is_flashing = mode == RefreshMode::Full || dark.full_updates && waveform == Waveform::Glkw16;
+    let is_flashing = mode == RefreshMode::Full || dark.full_updates && waveform == eclipse;
     RefreshPlan { waveform, is_flashing, mark_flash_fence }
+}
+
+/// Which refreshes get FBInk's `no_merge` on sunxi. Since Kobo firmware 4.29
+/// the Sage's driver can skip a refresh of pixels that haven't changed, a
+/// flash included, so every flash bypasses that, and so does the first
+/// full-screen refresh, which has to show over whatever Kobo's UI left. No
+/// other driver has the flag.
+#[cfg_attr(not(any(feature = "kindle", feature = "kobo", test)), allow(dead_code))]
+#[derive(Debug, Default)]
+pub struct NoMerge {
+    full_screen_sent: bool,
+}
+
+impl NoMerge {
+    /// The flag for the refresh about to be sent.
+    #[cfg_attr(not(any(feature = "kindle", feature = "kobo", test)), allow(dead_code))]
+    pub fn next(&mut self, column: Column, plan: RefreshPlan, full_screen: bool) -> bool {
+        if column != Column::Sunxi {
+            return false;
+        }
+        let first = full_screen && !self.full_screen_sent;
+        self.full_screen_sent |= full_screen;
+        plan.is_flashing || first
+    }
 }
 
 /// Which way a page turn goes, for its animation (`EventCx::swipe`).
@@ -908,6 +944,70 @@ mod tests {
                 plan(Gcc16, true, true)
             ]
         );
+    }
+
+    const SUNXI: PanelCaps =
+        PanelCaps { has_color_panel: false, has_eclipse_wfm: true, is_mtk: false, column: Column::Sunxi };
+
+    /// Each mode's waveform, flash, flash fence and `no_merge`, for a partial
+    /// area sent after the first full-screen refresh.
+    #[test]
+    fn sunxi_refreshes_send_glk16_when_dark_and_no_merge_with_every_flash() {
+        use Waveform::*;
+        let sent = |dark_mode, dark| {
+            let rendering = DarkRendering::for_panel(SUNXI, 8);
+            ALL_MODES.map(|m| {
+                let plan = plan_refresh(m, dark_mode, SUNXI, rendering, dark);
+                let mut no_merge = NoMerge { full_screen_sent: true };
+                let flag = no_merge.next(SUNXI.column, plan, false);
+                (plan.waveform, plan.is_flashing, plan.mark_flash_fence, flag)
+            })
+        };
+        assert_eq!(DarkRendering::for_panel(SUNXI, 8), Eclipse);
+        let default = DarkRefresh::default();
+        assert_eq!(
+            sent(false, default),
+            [
+                (Du, false, false, false),
+                (Gl16, false, false, false),
+                (Reagl, false, false, false),
+                (Gc16, true, true, true),
+                (Gc16, true, true, true),
+            ]
+        );
+        assert_eq!(
+            sent(true, default),
+            [
+                (Du, false, false, false),
+                (Glk16, false, false, false),
+                (Glk16, false, false, false),
+                (Gck16, false, true, false),
+                (Gck16, true, true, true),
+            ]
+        );
+        assert_eq!(
+            sent(true, DarkRefresh { full_updates: true, ..default }),
+            [
+                (Du, false, false, false),
+                (Glk16, true, false, true),
+                (Glk16, true, false, true),
+                (Gck16, false, true, false),
+                (Gck16, true, true, true),
+            ]
+        );
+    }
+
+    #[test]
+    fn only_sunxi_merges_off_the_first_full_screen_refresh() {
+        let plain = plan_refresh(RefreshMode::Ui, false, SUNXI, Eclipse, DarkRefresh::default());
+        assert!(!plain.is_flashing);
+        let mut no_merge = NoMerge::default();
+        let flags = [false, true, true, false].map(|full_screen| no_merge.next(SUNXI.column, plain, full_screen));
+        assert_eq!(flags, [false, true, false, false]);
+        for caps in [PW6, MK9, CLARA_BW] {
+            let flash = plan_refresh(RefreshMode::Full, false, caps, Light, DarkRefresh::default());
+            assert!(!NoMerge::default().next(caps.column, flash, true), "{caps:?}");
+        }
     }
 
     #[test]

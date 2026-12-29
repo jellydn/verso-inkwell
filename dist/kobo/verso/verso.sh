@@ -53,6 +53,8 @@ EXCLUDE_SYNC='ExcludeSyncFolders=(\\.(?!kobo|adobe).+|([^.][^/]*/)+\\..+)'
 # Nickel's FIFO for hardware events on FW 4 and 5. Without a reader, udev and
 # udhcpc scripts hang opening it.
 HARDWARE_FIFO="${TMP}/nickel-hardware-status"
+# The Bluetooth switch on Allwinner models; the others have none here.
+BT_RFKILL="${SYS}/sys/devices/platform/bt/rfkill/rfkill0/state"
 # Wi-Fi transfer's marker while it may have port 80 open in the firewall.
 TRANSFER_FIREWALL="${TMP}/verso-transfer-firewall"
 # Calibre's search opens UDP port 8134 with this marker
@@ -195,6 +197,12 @@ kill_term_ignorers() {
 # Nickel back.
 stop_nickel() {
     log "stopping Nickel"
+    # On Allwinner models. Left on, it could drain the battery in sleep.
+    if [ "$(cat "${BT_RFKILL}" 2>/dev/null)" = 1 ]; then
+        echo 0 >"${BT_RFKILL}"
+        "${APP_DIR}/verso" --bluetooth-chip-off >>"${LOG}" 2>&1 || log "couldn't power Bluetooth off"
+    fi
+    # On i.MX models.
     if grep -q '^sdio_bt_pwr ' "${SYS}/proc/modules" 2>/dev/null; then
         rmmod sdio_bt_pwr
     fi

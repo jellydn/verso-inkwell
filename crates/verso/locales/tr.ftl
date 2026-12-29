@@ -414,14 +414,8 @@ usb-keep-reading = Okumaya devam et
 sleep-refused-downloading = Güncelleme indirilirken uyku moduna geçilemez
 sleep-refused-kept-awake = Uyanık tut açıkken uyku moduna geçilemez
 sleep-refused-failed = { $device } uyku moduna geçirilemedi
-report-saved = Rapor kaydedildi: { $name }
 report-failed = Sorun raporu oluşturulamadı
 report-sheet-title = Sorun raporu kaydedildi
-report-sheet-saved =
-    Kaydedildi:
-    { $path }
-
-    Bunu Wi-Fi aktarımı → Dosyalar → Raporlar yoluyla (ya da USB ile) kopyalayıp bir hata raporuna ekleyin. Kitap adları kaldırıldı.
 screenshot-countdown =
     { $count ->
        *[other] { $count } saniye içinde ekran görüntüsü — iptal için dokunun
@@ -2690,9 +2684,7 @@ home-card-stats-short = İstatistik
 home-choose-folders = Klasörleri seç
 home-continue-reading = Okumaya devam et
 home-crash-details = Ayrıntılar
-home-crash-help = Wi-Fi aktarımı → Dosyalar → Raporlar yolundan (ya da USB üzerinden) kopyalayıp bir hata raporuna ekleyin. Cihazın tüm ayrıntıları için Ayarlar → Yardım → Sorun raporu oluştur’u kullanın.
 home-crash-notice = Verso beklenmedik şekilde kapandı. Bir rapor kaydedildi.
-home-crash-saved-to = Sorun raporu şuraya kaydedildi:
 home-crash-title = Verso beklenmedik şekilde kapandı
 home-finding-books = Kitaplarınız bulunuyor
 home-finding-books-ellipsis = Kitaplarınız bulunuyor…

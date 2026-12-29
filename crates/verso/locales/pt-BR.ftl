@@ -410,14 +410,8 @@ usb-keep-reading = Continuar lendo
 sleep-refused-downloading = Não é possível suspender enquanto uma atualização está sendo transferida
 sleep-refused-kept-awake = Não é possível suspender enquanto a opção Manter ativo estiver ligada
 sleep-refused-failed = Não foi possível colocar { $device } em suspensão
-report-saved = Relatório salvo: { $name }
 report-failed = Não foi possível criar o relatório de problema
 report-sheet-title = Relatório de problema salvo
-report-sheet-saved =
-    Salvo em:
-    { $path }
-
-    Copie o arquivo em Transferência por Wi-Fi → Arquivos → Relatórios (ou por USB) e anexe-o ao comunicar o problema. Os títulos dos livros foram removidos.
 screenshot-countdown =
     { $count ->
         [one] Captura de tela dentro de { $count } segundo — toque para cancelar
@@ -2628,9 +2622,7 @@ home-card-stats-short = Estatísticas
 home-choose-folders = Escolher pastas
 home-continue-reading = Continuar lendo
 home-crash-details = Detalhes
-home-crash-help = Copie o relatório através de Transferência por Wi-Fi → Arquivos → Relatórios (ou por USB) e anexe-o a um relatório de erro. Para incluir todos os detalhes do dispositivo, use Configurações → Ajuda → Criar relatório de problema.
 home-crash-notice = O Verso fechou inesperadamente. Foi salvo um relatório.
-home-crash-saved-to = Foi salvo um relatório de problema em:
 home-crash-title = O Verso fechou inesperadamente
 home-finding-books = Procurando seus livros
 home-finding-books-ellipsis = Procurando seus livros…

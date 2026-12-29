@@ -314,7 +314,8 @@ impl Books {
         }
         let opened_changed = std::mem::take(&mut self.pending_opened);
         let old_grid = self.grid.rect();
-        let before_visible = (opened_changed && self.sort == Sort::RecentlyRead).then(|| self.visible_book_ids());
+        let before_visible = (opened_changed && self.sort == Sort::RecentlyRead)
+            .then(|| (self.visible_places(), self.visible_book_ids()));
         let mut grid_flashed = false;
         if let Some(mut snapshot) = self.pending.take() {
             let mut replayed = false;
@@ -375,7 +376,7 @@ impl Books {
                 self.refresh(cx.theme);
                 refreshed = true;
             }
-            if !grid_flashed && self.visible_book_ids() != before {
+            if !grid_flashed && (self.visible_places(), self.visible_book_ids()) != before {
                 self.refresh_grid(cx, old_grid);
             }
         } else if opened_changed && !refreshed && self.browsing_ready {

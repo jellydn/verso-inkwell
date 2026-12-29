@@ -416,14 +416,8 @@ usb-keep-reading = Продължаване на четенето
 sleep-refused-downloading = Не може да заспи, докато се изтегля актуализация
 sleep-refused-kept-awake = Не може да заспи, докато „Без заспиване“ е включено
 sleep-refused-failed = { $device } не може да премине в режим на заспиване
-report-saved = Отчетът е запазен: { $name }
 report-failed = Отчетът за проблем не може да се създаде
 report-sheet-title = Отчетът за проблем е запазен
-report-sheet-saved =
-    Запазен в:
-    { $path }
-
-    Копирайте го през Wi-Fi пренос → Файлове → Отчети (или през USB) и го приложете към доклад за грешка. Имената на книгите са премахнати.
 screenshot-countdown =
     { $count ->
         [one] Екранна снимка след { $count } секунда — докоснете за отказ
@@ -2590,9 +2584,7 @@ home-card-stats-short = Статистика
 home-choose-folders = Избор на папки
 home-continue-reading = Продължаване на четенето
 home-crash-details = Подробности
-home-crash-help = Копирайте го през Wi-Fi пренос → Файлове → Отчети (или през USB) и го приложете към доклад за грешка. За пълни данни за устройството използвайте Настройки → Помощ → Създаване на отчет за проблем.
 home-crash-notice = Verso се затвори неочаквано. Запазен е отчет.
-home-crash-saved-to = Отчет за проблем е запазен в:
 home-crash-title = Verso се затвори неочаквано
 home-finding-books = Търсене на книгите ви
 home-finding-books-ellipsis = Търсене на книгите ви…

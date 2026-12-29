@@ -577,8 +577,7 @@ pub(in crate::screens) fn fit_samples(
     let line = |style: crate::gfx::TextStyle| style.line_height().ceil() as i32;
     let name = NameSheet::new(t, screen, NameOperation::Rename("/books/A folder with a long name".into()), &[], l10n);
     let error = text_h(text, "A folder with this name already exists.", t.caption, name.error_rect.w);
-    let crash =
-        CrashSheet::new(t, screen, crate::report::CrashNotice { filename: "crash-20261122-123000.txt".into() }, l10n);
+    let crash = ReportSheet::crash(t, screen, "crash-20261122-123000_99.txt".into(), l10n);
     let details = Details::from_text(t, screen, &l10n.t("book-details-title"), "A long line of details. ".repeat(200));
     let read = BookState {
         stats: Some(verso_core::stats::BookStats { read_secs: 600, ..Default::default() }),
@@ -596,8 +595,6 @@ pub(in crate::screens) fn fit_samples(
             .body(name.error_rect, error)
             .keyboard(name.keyboard.rect()),
         Parts::new("NameSheet keyboard submit key", name.sheet.rect(), []).title(key, key_needed),
-        Parts::new("CrashSheet", crash.sheet.rect(), [crash.ok.rect()])
-            .body(crash.body, text_h(text, &crash.message(), t.small, crash.body.w)),
         Parts::new("Details", details.sheet.rect(), [details.pager.rect()]).body(details.text, line(t.body)),
         Parts::new("Book Details", book_details.sheet.rect(), [book_details.pager.rect(), reset])
             .body(book_details.text, line(t.body)),
@@ -608,6 +605,7 @@ pub(in crate::screens) fn fit_samples(
             .body(jump.start, line(t.body))
             .body(jump.marker_rects[0], line(t.caption)),
     ];
+    samples.extend(crash.fit_samples("CrashSheet", t, text));
     samples.extend(moving::fit_samples(t, screen, text, l10n));
     samples
 }

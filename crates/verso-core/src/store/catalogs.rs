@@ -224,6 +224,15 @@ fn validate(catalogs: &[Catalog]) -> Result<()> {
     Ok(())
 }
 
+/// Read secrets for report redaction without caching or moving damaged files.
+pub fn catalogs_for_redaction(data: &Path) -> Result<Vec<Catalog>> {
+    match load(&data.join(FILE))? {
+        Recorded::Found(catalogs) => Ok(catalogs),
+        Recorded::Missing if !data.join("catalogs.json.bad").try_exists()? => Ok(Vec::new()),
+        _ => anyhow::bail!("catalogues unavailable for redaction"),
+    }
+}
+
 fn load(path: &Path) -> Result<Recorded> {
     #[derive(Deserialize)]
     struct Version {

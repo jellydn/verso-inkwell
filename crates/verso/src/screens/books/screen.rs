@@ -581,6 +581,7 @@ impl Screen for Books {
                 || !self.pending_marks.is_empty()
                 || !self.pending_deletes.is_empty()
                 || self.stats_reset.is_some()
+                || matches!(&self.overlay, Some(Overlay::Crash(sheet)) if sheet.busy())
                 || self.updates.checking()
                 || self.search.as_ref().is_some_and(|s| s.debounce_at.is_some()),
             Screen::busy,
@@ -709,6 +710,15 @@ impl Screen for Books {
         cx.toast(cx.l10n.t("library-open-book-removed"), None);
     }
     fn on_background(&mut self, cx: &mut EventCx) {
+        if let Some(Overlay::Crash(sheet)) = &mut self.overlay
+            && let Some(sent) = sheet.poll()
+        {
+            if sent {
+                self.dismiss_crash();
+                cx.toast(cx.l10n.t("report-sent"), None);
+            }
+            cx.redraw();
+        }
         if let Some(e) = self.navigation_writer.errors().last() {
             self.navigation_failed(e);
         }
@@ -864,6 +874,9 @@ impl Screen for Books {
         }
     }
     fn on_sleep(&mut self) {
+        if let Some(Overlay::Crash(sheet)) = &mut self.overlay {
+            sheet.on_sleep();
+        }
         // A clash sheet can wait through sleep, and power can fail meanwhile.
         self.persist_paste();
         self.flush_navigation();

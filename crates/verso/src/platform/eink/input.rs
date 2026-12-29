@@ -27,8 +27,8 @@ use anyhow::{Context, Result, bail};
 use crate::platform::input_scan::{self, Caps, KEY_BYTES, KEY_F1, KEY_H, KEY_POWER, KeyBits, MSC_RAW, RotationMap};
 use crate::platform::remote::{self, Gate, Kind};
 use crate::platform::touch::{
-    ABS_MT_POSITION_X, ABS_MT_POSITION_Y, ABS_MT_SLOT, ABS_MT_TRACKING_ID, BTN_TOUCH, Decoder, MAX_SLOTS, Mapping,
-    Protocol, WakeTrace, interrupt_count, interrupt_line,
+    ABS_MT_POSITION_X, ABS_MT_POSITION_Y, ABS_MT_SLOT, ABS_MT_TOOL_TYPE, ABS_MT_TRACKING_ID, BTN_TOUCH, Decoder,
+    MAX_SLOTS, Mapping, Protocol, WakeTrace, interrupt_count, interrupt_line,
 };
 use crate::platform::{Event, KeyAction, KeyFrom, Orientation, PageButtons, Unsupported};
 
@@ -185,6 +185,14 @@ impl TouchInput {
         &self.path
     }
 
+    /// Ignores a stylus that reports on this panel (`Decoder::drop_pen`).
+    #[cfg(feature = "kobo")]
+    pub fn drop_pen(&mut self) {
+        self.touches.drop_pen = true;
+        // Again, for the slots' tool types.
+        self.reset_contacts();
+    }
+
     pub fn set_orientation(&mut self, orientation: Orientation) {
         self.touches.map.orientation = orientation;
     }
@@ -226,7 +234,8 @@ impl TouchInput {
         // the kernel's per-slot positions or the first tap after wake may have
         // one axis at zero. (Without slots evdev keeps and suppresses nothing.)
         // The tracking ids are only logged: a contact the kernel still holds.
-        for code in [ABS_MT_POSITION_X, ABS_MT_POSITION_Y, ABS_MT_TRACKING_ID] {
+        let tool = self.touches.drop_pen.then_some(ABS_MT_TOOL_TYPE);
+        for code in [ABS_MT_POSITION_X, ABS_MT_POSITION_Y, ABS_MT_TRACKING_ID].into_iter().chain(tool) {
             let mut values = [0i32; MAX_SLOTS + 1];
             values[0] = code as i32;
             let request = ioc(IOC_READ, 0x0a, size_of_val(&values) as u32); // EVIOCGMTSLOTS
@@ -237,7 +246,7 @@ impl TouchInput {
                 let held = values[1..].iter().enumerate().filter(|(_, id)| **id >= 0);
                 ids.extend(held.map(|(i, id)| format!("{i}:{id}")));
             } else {
-                self.touches.set_positions(code, &values[1..]);
+                self.touches.set_slot_values(code, &values[1..]);
             }
         }
         let slot = abs_info(self.fd(), ABS_MT_SLOT).map_or(0, |info| info.value);

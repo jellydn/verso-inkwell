@@ -71,7 +71,7 @@ impl Redactor {
                 spans.push((offset + at.start, offset + at.end, "<redacted>"));
             }
             paths(&lower, offset, &mut spans);
-            engine_names(&lower, offset, &mut spans);
+            private_names(&lower, offset, &mut spans);
             offset += raw.len();
         }
         spans.sort_unstable_by_key(|&(start, end, _)| (start, Reverse(end)));
@@ -198,10 +198,18 @@ fn paths(line: &str, offset: usize, spans: &mut Vec<Span>) {
         }
         let rest = &line[at..];
         // JSON writers may escape each slash as `\/`.
-        let Some((folder, _)) = rest[1..].split_once('/') else { break };
+        let Some((folder, tail)) = rest[1..].split_once('/') else { break };
         let before = line[..at].strip_suffix('\\').unwrap_or(&line[..at]);
         let start = match folder.strip_suffix('\\').unwrap_or(folder) {
             "" if before.ends_with("content:") => before.len() - "content:".len(),
+            // E-readers mount personal storage under /mnt/<volume>/.
+            "mnt"
+                if tail.split_once('/').is_some_and(|(volume, _)| {
+                    !volume.trim_end_matches('\\').is_empty() && !volume.contains(['"', ' ', '\t'])
+                }) =>
+            {
+                before.len()
+            }
             "storage" | "sdcard" | "verso-linked" => before.len(),
             "share" if !before.ends_with("/cache") => continue,
             // Verso's own fonts and the system's name nothing private.
@@ -220,13 +228,26 @@ fn paths(line: &str, offset: usize, spans: &mut Vec<Span>) {
 
 /// crengine's errors name the book's layout cache after the book
 /// (`Some_Ti-thor.epub.571d7876.0.cr3`, never with a space), and name files
-/// inside a book at the end of the line.
-fn engine_names(line: &str, offset: usize, spans: &mut Vec<Span>) {
+/// inside a book at the end of the line. Raw e-reader logs also keep
+/// messages from older releases that named books and network peers.
+fn private_names(line: &str, offset: usize, spans: &mut Vec<Span>) {
     for (at, found) in line.match_indices(".cr3") {
         let start = line[..at].rfind([' ', '\t', '/', '"']).map_or(0, |i| i + 1);
         spans.push((offset + start, offset + at + found.len(), "<cache>"));
     }
+    if let Some(at) = line.find("wi-fi transfer: ")
+        && let Some(peer) = line[at..].find(" at some(").or_else(|| line[at..].find(" as some("))
+    {
+        spans.push((offset + at + peer, offset + line.len(), "<redacted>"));
+    }
     for message in [
+        "book \"",
+        "library folders changed: ",
+        "web app: received ",
+        "web app: refusing ",
+        "highlights zip entry ",
+        "mdns: advertising ",
+        "web app: preparing a connection from ",
         "cannot open stream by name ",
         "cannot read archive contents from ",
         "cannot open archive file ",

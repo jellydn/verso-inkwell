@@ -188,19 +188,21 @@ mod tests {
     }
 
     #[test]
-    fn warmth_is_inverted_and_each_profile_finds_its_mixer() {
+    fn warmth_is_inverted_except_on_the_sage_and_each_profile_finds_its_mixer() {
         for p in PROFILES {
             let Some(w) = p.light.warmth else {
-                assert_eq!(p.model, "Kobo Nia (2020)");
+                assert!(["Kobo Nia (2020)", "Kobo Elipsa (2021)"].contains(&p.model), "{}", p.model);
                 assert_eq!(mixer_path(&p.light, |_| true), None);
                 continue;
             };
-            assert_eq!((mixer_value(&w, 0), mixer_value(&w, 3), mixer_value(&w, 10)), (10, 7, 0), "{}", p.model);
-            assert_eq!(mixer_value(&w, 40), 0, "clamped");
+            let (expected, most) = match p.model {
+                "Kobo Sage (2021)" => ((0, 3, 10), 10),
+                _ => ((10, 7, 0), 0),
+            };
+            assert_eq!((mixer_value(&w, 0), mixer_value(&w, 3), mixer_value(&w, 10)), expected, "{}", p.model);
+            assert_eq!(mixer_value(&w, 40), most, "clamped");
             assert!(mixer_path(&p.light, |path| path == MIXERS[2]).is_some(), "{}", p.model);
         }
-        let plain = Warmth { mixer: Mixer::Path(LM3630A), inverted: false };
-        assert_eq!(mixer_value(&plain, 3), 3);
         // The Libra 2's revisions differ: the first mixer that exists, in KOReader's order.
         let libra2 = &profile("Kobo Libra 2 (2021)").light;
         assert_eq!(mixer_path(libra2, |p| p != AW99703), Some(LM3630A));

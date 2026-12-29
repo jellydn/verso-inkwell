@@ -425,14 +425,8 @@ usb-keep-reading = Continua llegint
 sleep-refused-downloading = No pot entrar en repòs mentre es baixa una actualització
 sleep-refused-kept-awake = No pot entrar en repòs amb «Mantén el dispositiu actiu» activat
 sleep-refused-failed = No s’ha pogut posar el { $device } en repòs
-report-saved = Informe desat: { $name }
 report-failed = No s’ha pogut crear l’informe de problemes
 report-sheet-title = Informe del problema desat
-report-sheet-saved =
-    S’ha desat a:
-    { $path }
-
-    Copia’l des de Transferència per Wi-Fi → Fitxers → Informes (o per USB) i adjunta’l a un informe d’error. S’han eliminat els títols dels llibres.
 screenshot-countdown =
     { $count ->
         [one] Captura d’aquí a { $count } segon: toca per cancel·lar
@@ -2789,9 +2783,7 @@ home-card-stats-short = Estadístiques
 home-choose-folders = Tria les carpetes
 home-continue-reading = Continua llegint
 home-crash-details = Detalls
-home-crash-help = Copia’l des de Transferència per Wi-Fi → Fitxers → Informes (o per USB) i adjunta’l a un informe d’error. Per obtenir tota la informació del dispositiu, ves a Configuració → Ajuda → Crea un informe de problemes.
 home-crash-notice = Verso s’ha tancat inesperadament. S’ha desat un informe.
-home-crash-saved-to = S’ha desat un informe de problemes a:
 home-crash-title = Verso s’ha tancat inesperadament
 home-finding-books = S’estan cercant els llibres
 home-finding-books-ellipsis = S’estan cercant els llibres…

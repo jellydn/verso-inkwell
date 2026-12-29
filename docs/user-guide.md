@@ -101,6 +101,33 @@ asleep.
   installed with KPM, you can run `;kpm uninstall verso` instead; it keeps
   `/mnt/us/verso/data/`. Verso never touches system files or your books.
 
+### Kobo Sage, Elipsa and Tolino Epos 3 (experimental)
+
+Verso's support for the Kobo Sage, the Kobo Elipsa and the Tolino Epos 3 is
+experimental. Nobody has tested it on these devices yet. The screen may show
+leftovers or flash in odd places, and sleep may drain the battery. For that
+reason Verso doesn't run on them until you turn it on.
+
+To turn it on:
+
+1. Install Verso on the device as on any other Kobo.
+2. Connect it to your computer over USB.
+3. Open the `.adds` folder on its drive, and then the `verso` folder inside.
+   You may need to show hidden files to see `.adds`.
+4. Make an empty file there named `try-allwinner`. The name
+   `try-allwinner.txt` works too, because Windows may add `.txt` without
+   showing it.
+5. Eject the device and start Verso.
+
+Delete the file to turn it off again.
+
+The stylus does nothing in Verso, and touching the screen with it doesn't turn
+pages. Verso doesn't show the battery of the PowerCover. The Elipsa has no
+warm light.
+
+If you try it, please create a problem report from **Settings → Help** and say
+how it went. Watch the battery level before and after a night's sleep.
+
 ---
 
 ## 2. Home and Library
@@ -305,7 +332,11 @@ Turning it off hides the store books and the count without touching the files.
 Groups work like folders, and Verso remembers which view you chose and your
 place in it.
 
-- Authors are sorted by surname, and a book with several authors appears under
+- When you sort by **Recently read** or **Recently added**, the authors, series
+  and genres follow that order too. Each one is placed by its most recent book.
+  With any other sort they are listed by name. The Status groups always keep
+  the same order.
+- Authors are listed by surname, and a book with several authors appears under
   each of them. Books in a series stay in series order. Inside an author or a
   genre, two or more books from the same series are gathered into a subfolder.
 - In **Series**, books without a series name appear together in **Standalones**
@@ -651,10 +682,11 @@ keyboard is open. Tapping an arrow turns Auto-rotate off. The tile reads
 
 **Automatic Wi-Fi** (on by default, in **Settings → Wi-Fi & transfer**) keeps
 Wi-Fi off while you read. Wikipedia, Translate, Wi-Fi transfer, updates,
-downloads and a running SSH server turn it on when they need it. It goes off
-again 90 seconds after the last of them is done, and whenever the Kindle
-sleeps. The Wi-Fi tile then reads **Auto**. Tap it to keep Wi-Fi on until the
-Kindle sleeps (the tile reads **On**), and tap it again to go back to Auto.
+downloads, report uploads and a running SSH server turn it on when they need it.
+Wi-Fi goes off 90 seconds after the last of them finishes. It also goes off
+when the Kindle sleeps. The Wi-Fi tile then reads **Auto**. Tap it to keep
+Wi-Fi on until the Kindle sleeps (the tile reads **On**), and tap it again
+to go back to Auto.
 
 When you leave Verso, even through a crash, Wi-Fi goes back to how it was
 before, unless that would cut off a running SSH server. Bluetooth stays on, but
@@ -1686,7 +1718,8 @@ Two pages are worth a note:
   file comes back. Thin fonts can be hard to read at small sizes on e-ink.
 - **Language** (in Display → Interface) sets the language of Verso's menus,
   buttons and messages: English, Russian, Catalan, Brazilian Portuguese,
-  European Portuguese, Bulgarian, Spanish, French or Turkish. The change applies at once, with one full
+  European Portuguese, Bulgarian, Spanish, French, Turkish or Simplified
+  Chinese. The change applies at once, with one full
   refresh. Text that isn't translated yet shows in English. Choosing a
   language also adds its keyboard layout, when Verso has one.
 - **Advanced → Background prelayout** lets Verso prepare books you’re likely
@@ -1826,12 +1859,29 @@ turns the light off. The device goes fully to sleep once you unplug it.
 
 ### Problem reports
 
-To save a problem report, use **Settings → Help → Create problem report**, or
-**KUAL → Verso → Create problem report** if Verso can't start. It writes
-`report-<date>-<time>.txt` to `/mnt/us/verso/reports/`. When Verso exits
-unexpectedly, it saves a `crash-*.txt` there too, keeping the newest five.
+To create a problem report, go to **Settings → Help → Create problem report**
+or tap **Report** in the top drawer. If Verso closed unexpectedly, tap the
+notice on Home to open the saved crash report.
 
-A report includes a summary of recent sessions, the version, the update state,
+Tap **Send report** to send the report and recent logs to Verso over Wi-Fi.
+Verso only sends a report when you tap this button. With **Automatic Wi-Fi**
+on, Verso connects for you. Otherwise, connect to Wi-Fi first. If sending
+fails, the message above the buttons tells you what went wrong. You can try
+again or copy the saved file.
+
+To come back to a crash report later, tap **×** or outside the sheet.
+Sending it successfully or tapping **Dismiss** clears the notice.
+Closing the sheet stops a send that is still being prepared. A transfer
+that has already started can finish.
+
+You can copy the file over USB or through **Wi-Fi transfer → Files → Reports**.
+Over USB, look in `verso/reports/` on a Kindle or `.adds/verso/reports/` on
+a Kobo. Sending a report leaves the file there. Problem reports start with
+`report-` and crash reports start with `crash-`. Verso keeps the newest five
+crash reports. If Verso won't start on a Kindle, use **KUAL → Verso → Create
+problem report** and copy the file over USB.
+
+The saved problem report includes a summary of recent sessions, the version, the update state,
 settings that don't identify you, up to 10,000 lines of log and hardware
 diagnostics. Book paths, library folders, API keys and the device's name are
 left out or replaced with `<book N>` or `<redacted>`. Local network (LAN) IP

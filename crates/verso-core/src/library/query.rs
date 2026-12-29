@@ -3,7 +3,8 @@
 //! The library worker builds [`Groups`] once per index revision for the Kindle
 //! screen. This module composes those groups with the folder hierarchy, user
 //! collections, reading states and search cache for one listing request,
-//! without changing the cached groups or the Kindle hot path.
+//! without changing the cached groups or the Kindle hot path. The Kindle screen
+//! takes only its group order from here ([`order_by_book_sort`]).
 //!
 //! - Groups are listed before loose books (folders first, authors and genres
 //!   with nested series sub-folders, and so on).
@@ -17,6 +18,7 @@
 //! - A search query is scoped to the current folder or group path (including
 //!   nested books) and matches filenames too, like [`SearchCache`].
 
+use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
@@ -275,8 +277,8 @@ fn sort_groups(mut groups: Vec<GroupCandidate>, order: GroupOrder, media: MediaF
             .cmp(&b.special_last)
             .then_with(|| match order {
                 GroupOrder::Name => std::cmp::Ordering::Equal,
-                GroupOrder::RecentlyRead => compare_rank(a.read, b.read),
-                GroupOrder::RecentlyAdded => compare_added(a.added, b.added),
+                GroupOrder::RecentlyRead => read_key(a.read).cmp(&read_key(b.read)),
+                GroupOrder::RecentlyAdded => Reverse(a.added).cmp(&Reverse(b.added)),
                 GroupOrder::MostBooks => b.count.cmp(&a.count),
             })
             .then_with(|| a.order.cmp(&b.order))
@@ -288,21 +290,37 @@ fn sort_groups(mut groups: Vec<GroupCandidate>, order: GroupOrder, media: MediaF
         .collect()
 }
 
-fn compare_rank(a: Option<u32>, b: Option<u32>) -> std::cmp::Ordering {
-    match (a, b) {
-        (Some(a), Some(b)) => a.cmp(&b),
-        (Some(_), None) => std::cmp::Ordering::Less,
-        (None, Some(_)) => std::cmp::Ordering::Greater,
-        (None, None) => std::cmp::Ordering::Equal,
-    }
+/// Orders by place in the opened order, groups with no opened book last.
+fn read_key(read: Option<u32>) -> (bool, Option<u32>) {
+    (read.is_none(), read)
 }
 
-fn compare_added(a: Option<(u64, u32)>, b: Option<(u64, u32)>) -> std::cmp::Ordering {
-    match (a, b) {
-        (Some(a), Some(b)) => b.cmp(&a),
-        (Some(_), None) => std::cmp::Ordering::Less,
-        (None, Some(_)) => std::cmp::Ordering::Greater,
-        (None, None) => std::cmp::Ordering::Equal,
+/// Puts the e-reader's group tiles, given in name order, in the order the book
+/// sort asks for: by their most recent book in the Recently sorts, otherwise
+/// left by name. `of` gives a tile's books and whether it stays last (Unknown
+/// author, Standalones).
+pub fn order_by_book_sort<T>(
+    tiles: &mut [T],
+    sort: Sort,
+    books: &[super::Book],
+    ranks: &Ranks,
+    of: impl Fn(&T) -> (&[usize], bool),
+) {
+    let recent = |tile: &T| {
+        let (indices, last) = of(tile);
+        let (_, added, read) = recent_info(books, ranks, indices.iter().copied());
+        (last, added, read)
+    };
+    match book_group_order(sort) {
+        GroupOrder::RecentlyRead => tiles.sort_by_cached_key(|tile| {
+            let (last, _, read) = recent(tile);
+            (last, read_key(read))
+        }),
+        GroupOrder::RecentlyAdded => tiles.sort_by_cached_key(|tile| {
+            let (last, added, _) = recent(tile);
+            (last, Reverse(added))
+        }),
+        GroupOrder::Name | GroupOrder::MostBooks => {}
     }
 }
 

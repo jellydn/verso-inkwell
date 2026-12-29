@@ -973,41 +973,13 @@ pub(super) fn draw_notice(cx: &mut DrawCx, offer: &Offer, from_file: bool, r: Re
     draw_notice_bar(cx, &msg, &cx.l10n.t("home-update-action"), r, pressed);
 }
 
-/// Explanation sheet shown when tapping Home's crash notice.
-pub(super) struct CrashSheet {
-    pub sheet: Sheet,
-    pub notice: crate::report::CrashNotice,
-    pub body: Rect,
-    pub ok: Button,
-    l10n: L10n,
-}
-
-impl CrashSheet {
-    pub(super) fn new(t: &Theme, screen: Rect, notice: crate::report::CrashNotice, l10n: L10n) -> Self {
-        let sheet = Sheet::open(l10n.t("home-crash-title"), t.mm(68.0).min(screen.h), screen, t);
-        let c = sheet.content(t);
-        let mut ok = Button::new(l10n.t("common-ok"), ButtonKind::Primary);
-        ok.place(Rect::new(c.x, c.bottom() - t.margin - t.button_h, c.w, t.button_h), t);
-        let body = Rect { h: (ok.rect().y - c.y - t.mm(3.0)).max(0), ..c };
-        Self { sheet, notice, body, ok, l10n }
-    }
-
-    pub(super) fn message(&self) -> String {
-        format!(
-            "{}\n{}\n\n{}",
-            self.l10n.t("home-crash-saved-to"),
-            self.notice.display_path(),
-            self.l10n.t("home-crash-help"),
-        )
-    }
-
-    pub(super) fn draw(&self, cx: &mut DrawCx) {
-        self.sheet.draw(cx);
-        cx.paragraph(&self.message(), cx.theme.small.gray(INK2), self.body, HAlign::Left);
-        self.ok.draw(cx);
-    }
-
-    pub(super) fn on_gesture(&mut self, g: &Gesture) -> bool {
-        self.sheet.on_gesture(g) || self.ok.on_gesture(g)
+impl Books {
+    pub(super) fn dismiss_crash(&mut self) {
+        self.overlay = None;
+        if let Some(notice) = self.crash_notice.take()
+            && let Err(e) = crate::report::dismiss_crash(&self.store.root(), &notice.filename)
+        {
+            log::warn!("dismissing crash notice: {e:#}");
+        }
     }
 }

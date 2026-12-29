@@ -4,34 +4,39 @@ use std::process::Command;
 #[path = "../verso-core/i18n_build.rs"]
 mod i18n_build;
 
-fn main() {
-    let git_dir = Path::new("../../.git");
-    let head = git_dir.join("HEAD");
-    if head.exists() {
-        println!("cargo:rerun-if-changed={}", head.display());
-        if let Ok(contents) = std::fs::read_to_string(&head)
-            && let Some(reference) = contents.trim().strip_prefix("ref: ")
-        {
-            let ref_path = git_dir.join(reference);
-            if ref_path.exists() {
-                println!("cargo:rerun-if-changed={}", ref_path.display());
-            }
-            let packed = git_dir.join("packed-refs");
-            if packed.exists() {
-                println!("cargo:rerun-if-changed={}", packed.display());
-            }
-        }
-    }
-
-    let commit = Command::new("git")
-        .args(["rev-parse", "--short", "HEAD"])
+fn git_rev_parse(args: &[&str]) -> Option<String> {
+    Command::new("git")
+        .arg("rev-parse")
+        .args(args)
         .output()
         .ok()
         .filter(|out| out.status.success())
         .and_then(|out| String::from_utf8(out.stdout).ok())
         .map(|s| s.trim().to_owned())
         .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "unknown".to_owned());
+}
+
+fn main() {
+    // Linked worktrees have their own HEAD but share branch refs.
+    let git_path = |name: &str| git_rev_parse(&["--git-path", name]).map(PathBuf::from);
+    let watch = |path: &Path| println!("cargo:rerun-if-changed={}", path.display());
+    if let Some(head) = git_path("HEAD") {
+        watch(&head);
+        if let Ok(contents) = std::fs::read_to_string(head)
+            && let Some(reference) = contents.trim().strip_prefix("ref: ")
+            && let Some(branch) = git_path(reference)
+        {
+            // A packed branch gets a loose ref on the next commit.
+            if let Some(path) = branch.ancestors().find(|path| path.exists()) {
+                watch(path);
+            }
+            if let Some(packed) = git_path("packed-refs").filter(|path| path.exists()) {
+                watch(&packed);
+            }
+        }
+    }
+
+    let commit = git_rev_parse(&["--short", "HEAD"]).unwrap_or_else(|| "unknown".to_owned());
 
     println!("cargo:rustc-env=VERSO_GIT_COMMIT={commit}");
 

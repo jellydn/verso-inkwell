@@ -744,6 +744,57 @@ fn browse_by_groups_navigate_like_folders_without_folder_actions() -> anyhow::Re
 }
 
 #[test]
+fn recent_sorts_order_groups_by_their_most_recent_book() -> anyhow::Result<()> {
+    let root = temp_root("recent-groups");
+    let store = Store::at(root.clone());
+    store.save_library_folders(vec!["/books".into()])?;
+    // Two series by one author, and a standalone that is the newest file.
+    let books: Vec<Book> = ["Alpha", "Alpha", "Beta", "Beta", ""]
+        .iter()
+        .enumerate()
+        .map(|(i, series)| {
+            let mut b = book(i);
+            b.path = format!("/books/{i}.epub").into();
+            b.stamp.modified_secs = [1, 2, 0, 10, 20][i];
+            b.metadata.series = (*series).into();
+            b.metadata.creators = vec![library::Creator { name: "Ann Leckie".into(), sort: String::new() }];
+            b
+        })
+        .collect();
+    store.save_library(&LibraryIndex { books, ..Default::default() })?;
+    let t = Theme::for_dpi(300);
+    let screen = Rect::new(0, 0, 1272, 1696);
+    let mut books = browsing_books(&t, screen, Rc::new(Worker::stub()), store.clone());
+    let keys = |b: &Books| b.tiles.iter().map(|t| t.series.clone().unwrap_or(t.group.clone())).collect::<Vec<_>>();
+    with_cx(&t, screen, |cx| {
+        books.set_browse(Browse::Series, cx);
+        assert_eq!(keys(&books), ["alpha", "beta", ""]);
+        books.set_sort(Sort::RecentlyAdded, cx);
+        assert_eq!(keys(&books), ["beta", "alpha", ""], "Standalones stay last");
+        books.set_browse(Browse::Authors, cx);
+        let author = books.tiles[0].group.clone();
+        books.open_group(Some(author), None, cx);
+        assert_eq!(keys(&books), ["beta", "alpha"], "series inside an author too");
+
+        books.set_browse(Browse::Series, cx);
+        books.set_sort(Sort::RecentlyRead, cx);
+        assert_eq!(keys(&books), ["alpha", "beta", ""], "none opened: by name");
+        assert!(books.jump_markers_for_listing().is_empty(), "no letters, even in letter order");
+        // A book opened elsewhere moves its series up and cleans the grid.
+        store.save_book("2", &BookState { last_opened: 100, ..Default::default() }).unwrap();
+        store.rebuild_home_summary(&books.index).unwrap();
+        books.library.post_opened_changed();
+        cx.forced.clear();
+        books.on_background(cx);
+        assert_eq!(keys(&books), ["beta", "alpha", ""]);
+        assert_eq!(*cx.forced, [crate::platform::Update { rect: books.grid.rect(), mode: RefreshMode::Clean }]);
+    });
+    drop(books);
+    std::fs::remove_dir_all(root)?;
+    Ok(())
+}
+
+#[test]
 fn all_books_lists_every_library_book_in_sort_order_and_is_remembered() -> anyhow::Result<()> {
     let root = temp_root("all-books");
     let store = Store::at(root.clone());

@@ -54,7 +54,7 @@ pub fn installed_before(data: &Path) -> std::io::Result<bool> {
 use atomic::{atomic_batch_with_progress, frozen, sync_removals};
 #[cfg(test)]
 pub(crate) use atomic::{batch_sync_count, removal_sync_count};
-pub use catalogs::Catalog;
+pub use catalogs::{Catalog, catalogs_for_redaction};
 #[allow(unused_imports)]
 pub use catalogs::{MAX_CATALOG_FIELD_BYTES, MAX_CATALOG_URL_BYTES, MAX_CATALOGS};
 pub use dictionary_folders::{

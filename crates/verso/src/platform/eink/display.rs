@@ -27,6 +27,13 @@
 //! aligned to 16 px on MediaTek, a short sleep instead of the wait-for ioctl
 //! on models where it times out for no reason, and driver night mode through
 //! the global `/proc/hwtcon/cmd` switch.
+//!
+//! Kobo's Allwinner models (`Column::Sunxi`) have no real framebuffer: the
+//! pixels go to a private buffer FBInk hands to the display driver. FBInk
+//! would turn it to the way the device is held, so it is locked upright, and
+//! no rotation or depth is noted or handed back. Flashes and the first
+//! full-screen refresh set `no_merge` (`waveform::NoMerge`), and the display
+//! is woken through debugfs before every refresh, as KOReader does.
 
 use std::ffi::{CStr, CString};
 
@@ -38,7 +45,7 @@ use crate::platform::flash::FlashFence;
 use crate::platform::framebuffer::{Format, Layout, Writer, wrap_words};
 use crate::platform::waveform::{
     Column, DarkRefresh, DarkRendering, GRAYSCALE_8BIT, GRAYSCALE_8BIT_INVERTED, GrayscaleFlag, KOBO_MTK_ALIGN,
-    PanelCaps, Swipe, SwipeDir, align_region, plan_refresh,
+    NoMerge, PanelCaps, Swipe, SwipeDir, align_region, plan_refresh,
 };
 use crate::platform::{FrameCheck, Orientation, RefreshMode, TurnDirection, Unsupported, Update};
 
@@ -223,6 +230,10 @@ pub struct Display {
     align: Option<i32>,
     /// Sleep briefly instead of waiting for a refresh (`Setup`).
     unreliable_wait_for: bool,
+    /// Sunxi's `no_merge` rule.
+    no_merge: NoMerge,
+    /// Sunxi: wake the display before every refresh, until that fails.
+    wake_epdc: bool,
     /// The page turn animation (`Platform::set_next_swipe`).
     swipe: Swipe,
     /// Whether the last presented canvas was dark, for the log line when
@@ -284,6 +295,33 @@ unsafe fn set_mode(fd: i32, cfg: &fb::FBInkConfig, rotate: Option<u32>, bpp: Opt
     unsafe { fb::fbink_set_fb_info(fd, or_keep_rotate(rotate), or_keep_bpp(bpp), KEEP_CURRENT_GRAYSCALE, cfg) }
 }
 
+/// Where debugfs belongs; the Allwinner display's wake switch is in it.
+const DEBUGFS: &CStr = c"/sys/kernel/debug";
+
+/// Mounts debugfs if it isn't mounted. It stays mounted.
+fn mount_debugfs() {
+    let mounted = std::fs::read_to_string("/proc/mounts")
+        .is_ok_and(|m| m.lines().any(|l| l.split(' ').nth(1).is_some_and(|at| at.as_bytes() == DEBUGFS.to_bytes())));
+    if mounted {
+        return;
+    }
+    let kind = c"debugfs".as_ptr();
+    // SAFETY: NUL-terminated strings that outlive the call; debugfs takes no data.
+    if unsafe { libc::mount(kind, DEBUGFS.as_ptr(), kind, 0, std::ptr::null()) } != 0 {
+        log::warn!("couldn't mount debugfs: {}", std::io::Error::last_os_error());
+    }
+}
+
+/// Wakes the Allwinner display, with KOReader's three writes. Not
+/// `fbink_wakeup_epdc`: its `WRITE_TO_SYSFS` macro returns from the function
+/// after the first write, so it only names the display and wakes nothing.
+fn wake_sunxi_display() -> std::io::Result<()> {
+    for (file, value) in [("name", "lcd0"), ("command", "enable"), ("start", "1")] {
+        std::fs::write(format!("{}/dispdbg/{file}", DEBUGFS.to_string_lossy()), value)?;
+    }
+    Ok(())
+}
+
 /// Hands back the rotation and depth found at launch that differ, and drops
 /// the markers once they're back (or were never changed). The markers stay
 /// when it fails, so the launcher tries too.
@@ -338,9 +376,22 @@ impl Display {
             // since nothing changes it. FBInk applies it to GCC16 and GLRC16
             // only. G2 is KOReader's default on Kobo.
             cfg.cfa_mode = match setup.column {
-                Column::Kindle => fb::CFA_MODE_INDEX_E_CFA_DEFAULT,
+                Column::Kindle | Column::Sunxi => fb::CFA_MODE_INDEX_E_CFA_DEFAULT,
                 Column::Kobo { .. } => fb::CFA_MODE_INDEX_E_CFA_G2,
             };
+
+            let sunxi = setup.column == Column::Sunxi;
+            if sunxi {
+                // Even if FBInk found it upright: unlocked, a later
+                // `fbink_reinit` would follow the motion sensor.
+                let upright = fb::SUNXI_FORCE_ROTA_INDEX_E_FORCE_ROTA_UR as fb::SUNXI_FORCE_ROTA_INDEX_T;
+                let rc = fb::fbink_sunxi_ntx_enforce_rota(fd, upright, &cfg);
+                if rc < 0 {
+                    log::warn!("couldn't lock the display upright: {rc}");
+                }
+                fb::fbink_get_state(&cfg, &mut st);
+                mount_debugfs();
+            }
 
             // Before anything reads the geometry: an Oasis launched while held
             // upside down is found turned, and would draw upside down all
@@ -508,6 +559,7 @@ impl Display {
                     }
                     GrayscaleFlag::at_launch(vinfo.grayscale as u8, left)
                 }),
+                Column::Sunxi => None,
                 // The switch has no getter, and Kobo's UI is handed back
                 // with night mode off: start from off, whatever a Verso that
                 // died dark left.
@@ -549,6 +601,8 @@ impl Display {
                 caps,
                 align,
                 unreliable_wait_for: setup.unreliable_wait_for,
+                no_merge: NoMerge::default(),
+                wake_epdc: sunxi,
                 swipe: Swipe::default(),
                 last_dark: None,
                 failed_refreshes: 0,
@@ -804,6 +858,9 @@ impl Display {
             let plan = plan_refresh(u.mode, dark, self.caps(), rendering, self.dark_refresh);
             self.cfg.wfm_mode = plan.waveform.to_fbink();
             self.cfg.is_flashing = plan.is_flashing;
+            let full_screen = u.rect.intersect(&canvas_bounds) == Some(canvas_bounds);
+            self.cfg.no_merge = self.no_merge.next(self.caps.column, plan, full_screen);
+            self.wake_display();
             // FBInk then picks the waveform and update mode itself.
             let animated = swipe.is_some_and(|s| s.update == i);
             self.cfg.is_animated = animated;
@@ -828,6 +885,16 @@ impl Display {
             }
         }
         Ok(())
+    }
+
+    fn wake_display(&mut self) {
+        if !self.wake_epdc {
+            return;
+        }
+        if let Err(e) = wake_sunxi_display() {
+            log::warn!("couldn't wake the display, not trying again: {e}");
+            self.wake_epdc = false;
+        }
     }
 
     /// Whether the framebuffer still holds `canvas`, as last presented.

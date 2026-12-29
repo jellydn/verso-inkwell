@@ -419,12 +419,8 @@ usb-keep-reading = Продолжить чтение
 sleep-refused-downloading = Нельзя уснуть во время загрузки обновления
 sleep-refused-kept-awake = Нельзя уснуть при включённом режиме «Не засыпать»
 sleep-refused-failed = Не удалось перевести { $device } в сон
-report-saved = Отчёт сохранён: { $name }
 report-failed = Не удалось создать отчёт
 report-sheet-title = Отчёт об ошибке сохранён
-report-sheet-saved =
-    Сохранено в:
-    { $path }
 screenshot-countdown =
     { $count ->
         [one] Снимок экрана через { $count } секунду — нажмите для отмены
@@ -2533,9 +2529,7 @@ home-card-stats-short = Статистика
 home-choose-folders = Выбрать папки
 home-continue-reading = Продолжить чтение
 home-crash-details = Подробнее
-home-crash-help = Скопируйте его через передачу по Wi-Fi (Файлы → Отчёты) или по USB и приложите к сообщению об ошибке. Чтобы добавить полные сведения об устройстве, используйте Настройки → Помощь → Создать отчёт об ошибке.
 home-crash-notice = Verso неожиданно завершилась. Отчёт сохранён.
-home-crash-saved-to = Отчёт о проблеме сохранён в:
 home-crash-title = Verso неожиданно завершилась
 home-finding-books = Поиск книг
 home-finding-books-ellipsis = Поиск книг…
