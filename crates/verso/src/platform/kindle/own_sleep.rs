@@ -184,6 +184,8 @@ impl OwnSleep {
                 Action::ReadPlugged => self.sleeper.plugged(false, now),
                 Action::PowerOff => {
                     log::info!("no power-off without powerd; suspending instead");
+                    // A long hold skips Darken, so the suspend comes without it.
+                    self.light_off();
                     self.sleeper.power_off_unavailable(now)
                 }
             };
@@ -197,6 +199,10 @@ impl OwnSleep {
     }
 
     fn light_off(&mut self) {
+        // Already off: reading it again would save 0 for the wake.
+        if self.light.is_some() {
+            return;
+        }
         let Some(b) = self.backlight else { return };
         self.light = std::fs::read_to_string(b.path).ok().and_then(|v| v.trim().parse().ok());
         if let Err(e) = std::fs::write(b.path, "0") {
