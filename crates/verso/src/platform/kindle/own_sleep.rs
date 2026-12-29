@@ -18,24 +18,28 @@
 //! home screen's own `wlan` script when it has one (Inkwell's
 //! `/usr/local/bin/wlan`). The PW4's Broadcom driver does not survive a
 //! suspend while loaded, and only a reboot frees it; `wlan` unloads and
-//! reloads it, and restarts wpa_supplicant and udhcpc. Wi-Fi goes down once
-//! for a sleep and stays down while a refused suspend (the USB cable in) is
-//! retried, so the driver is not cycled every retry; it comes back after a
-//! resume, at the wake, or when Verso exits. `up` returns at once and
-//! finishes in the background. A `down` that fails skips the suspend, as
-//! Inkwell's own sleep does, and the sleep machine tries again.
+//! reloads it, and restarts wpa_supplicant and udhcpc. Wi-Fi comes back
+//! after a resume, after a refused suspend (EBUSY: a press during it, or the
+//! USB cable in), at the wake, or when Verso exits. Each retry takes it down
+//! again: kept down across a refused suspend, later `wlan` calls all failed
+//! on a PW4 (#17), so the driver is cycled every retry instead. `up`
+//! returns at once and finishes in the background. A `down` that fails
+//! skips the suspend, as Inkwell's own sleep does, and the sleep machine
+//! tries again. A `down` that works settles once more before the suspend,
+//! so a press made while it ran (up to seconds) wakes the book instead of
+//! being lost.
 
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
 use crate::platform::Event;
-use crate::platform::eink::input::SystemKey;
 use crate::platform::kindle_profiles::Backlight;
 use crate::platform::kobo_sleep::{Action, OnePress, Sleeper, Timeouts};
 
 /// Inkwell's idle sleep, until the setting arrives (`set_idle`).
 const IDLE: Duration = Duration::from_secs(15 * 60);
-/// Presses this soon after a resume are the one that woke the Kindle.
+/// Presses this soon after a resume or a wake are the one that woke the
+/// Kindle, or presses queued behind it.
 const AFTER_RESUME: Duration = Duration::from_secs(1);
 /// The home screen's Wi-Fi script: `wlan down` before a suspend, `wlan up`
 /// after it. Inkwell's does nothing on a PW3.
@@ -54,6 +58,8 @@ pub struct OwnSleep {
     ignore_keys_until: Option<Instant>,
     /// `wlan down` ran and its `up` is still to come.
     wifi_down: bool,
+    /// A `wlan up` failed: tried again at the wake and when Verso exits.
+    wifi_up_failed: bool,
 }
 
 impl OwnSleep {
@@ -67,6 +73,7 @@ impl OwnSleep {
             postponed: crate::platform::awake::postponed(),
             ignore_keys_until: None,
             wifi_down: false,
+            wifi_up_failed: false,
         }
     }
 
@@ -97,9 +104,8 @@ impl OwnSleep {
         self.sleeper.activity(now);
     }
 
-    /// A power button change on the device at `device`.
-    pub fn key(&mut self, device: &str, key: SystemKey, now: Instant, queue: &mut VecDeque<Event>) {
-        let SystemKey::Power(down) = key else { return };
+    /// A power button change (`down`) on the device at `device`.
+    pub fn power(&mut self, device: &str, down: bool, now: Instant, queue: &mut VecDeque<Event>) {
         if self.ignore_keys_until.is_some_and(|until| now < until) || !self.presses.accept(device, down, now) {
             return;
         }
@@ -141,6 +147,11 @@ impl OwnSleep {
                     self.light_on();
                     log::info!("waking up");
                     queue.push_back(Event::Wake);
+                    // Presses queued while `wlan down` ran arrive together: a
+                    // second one would send Sleep after this Wake, and
+                    // `resume` clears the queue, so the machine would wait for
+                    // a sleep screen that never comes.
+                    self.ignore_keys(now);
                     None
                 }
                 // The light goes off as soon as the sleep screen is up, as
@@ -153,30 +164,40 @@ impl OwnSleep {
                     self.sleeper.prepared(true, now);
                     None
                 }
-                Action::Suspend => {
-                    if !self.wifi_down && !wlan("down") {
+                Action::Suspend if !self.wifi_down => {
+                    if wlan("down") {
+                        // `wlan down` takes up to seconds, with no key read: a
+                        // press then would wait past the suspend and fall in
+                        // AFTER_RESUME, so the wake takes two. Settle once more,
+                        // reading keys, and suspend after that.
+                        self.wifi_down = true;
+                        self.sleeper.prepared(true, Instant::now());
+                        None
+                    } else {
                         log::info!("suspend skipped: Wi-Fi did not go down");
                         wlan("up"); // whatever part of it stopped
                         self.sleeper.suspended(Err(()), Instant::now())
-                    } else {
-                        self.wifi_down = true;
-                        log::info!("suspending");
-                        // SAFETY: sync(2) takes no arguments and can't fail.
-                        unsafe { libc::sync() };
-                        match std::fs::write("/sys/power/state", "mem") {
-                            Ok(()) => {
-                                let now = Instant::now();
-                                log::info!("resumed");
-                                self.wifi_up();
-                                self.ignore_keys_until = Some(now + AFTER_RESUME);
-                                self.sleeper.woke(now)
-                            }
-                            // A busy driver, or the USB cable in: stays on the
-                            // sleep screen and tries again.
-                            Err(e) => {
-                                log::info!("suspend refused: {e}");
-                                self.sleeper.suspended(Err(()), Instant::now())
-                            }
+                    }
+                }
+                Action::Suspend => {
+                    log::info!("suspending");
+                    // SAFETY: sync(2) takes no arguments and can't fail.
+                    unsafe { libc::sync() };
+                    match std::fs::write("/sys/power/state", "mem") {
+                        Ok(()) => {
+                            let now = Instant::now();
+                            log::info!("resumed");
+                            self.wifi_up();
+                            self.ignore_keys(now);
+                            self.sleeper.woke(now)
+                        }
+                        // A busy driver, a press during the suspend or the USB
+                        // cable in: stays on the sleep screen and tries again,
+                        // with Wi-Fi back up meanwhile (#17).
+                        Err(e) => {
+                            log::info!("suspend refused: {e}");
+                            self.wifi_up();
+                            self.sleeper.suspended(Err(()), Instant::now())
                         }
                     }
                 }
@@ -192,9 +213,20 @@ impl OwnSleep {
         }
     }
 
+    /// The press filter starts over too: a release dropped in the window
+    /// would leave its device marked as a duplicate, and the next press
+    /// from it would lose its release and read as a hold.
+    fn ignore_keys(&mut self, now: Instant) {
+        self.ignore_keys_until = Some(now + AFTER_RESUME);
+        self.presses = OnePress::default();
+    }
+
+    /// `wifi_down` clears even when `up` fails, so the next suspend takes
+    /// Wi-Fi down again before the driver could be suspended loaded.
     fn wifi_up(&mut self) {
-        if std::mem::take(&mut self.wifi_down) {
-            wlan("up");
+        let due = std::mem::take(&mut self.wifi_down) | std::mem::take(&mut self.wifi_up_failed);
+        if due && !wlan("up") {
+            self.wifi_up_failed = true;
         }
     }
 
@@ -247,5 +279,36 @@ fn wlan(arg: &str) -> bool {
             log::warn!("wlan {arg}: {e}");
             false
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The PW4 reports each press on both devices.
+    fn press(own: &mut OwnSleep, queue: &mut VecDeque<Event>, now: Instant) {
+        for (device, down) in [("snvs", true), ("bd71827", true), ("snvs", false), ("bd71827", false)] {
+            own.power(device, down, now, queue);
+        }
+    }
+
+    #[test]
+    fn presses_queued_behind_the_waking_one_are_dropped_and_the_next_sleeps() {
+        let mut own = OwnSleep::new(None, Instant::now());
+        let mut queue = VecDeque::new();
+        press(&mut own, &mut queue, Instant::now());
+        assert_eq!(queue.drain(..).collect::<Vec<_>>(), [Event::Sleep]);
+        // Two presses made while `wlan down` blocked the loop, read together.
+        let batch = Instant::now();
+        press(&mut own, &mut queue, batch);
+        press(&mut own, &mut queue, batch);
+        assert_eq!(queue.drain(..).collect::<Vec<_>>(), [Event::Wake]);
+        // One press after the window puts it to sleep, from either device.
+        let later = Instant::now() + AFTER_RESUME + Duration::from_millis(10);
+        for (device, down) in [("bd71827", true), ("snvs", true), ("bd71827", false), ("snvs", false)] {
+            own.power(device, down, later, &mut queue);
+        }
+        assert_eq!(queue.drain(..).collect::<Vec<_>>(), [Event::Sleep]);
     }
 }

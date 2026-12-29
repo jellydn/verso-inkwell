@@ -35,7 +35,7 @@ pub fn postpone_sleep() -> Result<()> {
 
 /// How many times `postpone_sleep` was called: Verso's own idle timer (a
 /// Kobo's, or a Kindle's without powerd) starts over when this changes.
-#[cfg(any(feature = "kobo", feature = "kindle"))]
+#[cfg(any(feature = "kobo", feature = "kindle", test))]
 pub fn postponed() -> u32 {
     imp::postponed()
 }

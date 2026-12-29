@@ -22,7 +22,6 @@
 //! never a computer (USB is the home screen's network link there).
 
 mod motion;
-mod own_sleep;
 
 use std::collections::VecDeque;
 use std::io;
@@ -39,6 +38,7 @@ use super::eink::event_loop::{
 use super::eink::input::{self, KeySource, Remote, TouchInput};
 use super::kindle_light::FrontlightWriter;
 use super::kindle_profiles::{self, Lights};
+use super::own_sleep;
 use super::power::{Hal, Link};
 use super::remote::{self, Gate};
 use super::touch::Mapping;
@@ -971,7 +971,9 @@ impl Platform for Kindle {
                     }
                     for source in &mut inputs.keys {
                         while let Some(key) = source.system.pop_front() {
-                            own.key(source.path(), key, now, &mut self.queue);
+                            if let input::SystemKey::Power(down) = key {
+                                own.power(source.path(), down, now, &mut self.queue);
+                            }
                         }
                     }
                 }
