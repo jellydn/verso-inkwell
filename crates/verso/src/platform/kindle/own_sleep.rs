@@ -111,7 +111,7 @@ impl OwnSleep {
     /// settle) and says when to look again.
     pub fn run(&mut self, now: Instant, queue: &mut VecDeque<Event>) -> Option<Instant> {
         if std::mem::take(&mut self.sleep_screen) && self.sleeper.drawing() {
-            let action = self.sleeper.screen_shown(now);
+            let action = self.sleeper.screen_shown();
             self.act(action, queue);
         }
         let kept_awake = crate::platform::awake::kept_awake().unwrap_or(false);
@@ -143,10 +143,13 @@ impl OwnSleep {
                     queue.push_back(Event::Wake);
                     None
                 }
-                Action::Prepare { first } => {
-                    if first {
-                        self.light_off();
-                    }
+                // The light goes off as soon as the sleep screen is up, as
+                // on the Kobo, not only at the first suspend.
+                Action::Darken => {
+                    self.light_off();
+                    self.sleeper.darkened(now)
+                }
+                Action::Prepare { .. } => {
                     self.sleeper.prepared(true, now);
                     None
                 }
@@ -181,6 +184,8 @@ impl OwnSleep {
                 Action::ReadPlugged => self.sleeper.plugged(false, now),
                 Action::PowerOff => {
                     log::info!("no power-off without powerd; suspending instead");
+                    // A long hold skips Darken, so the suspend comes without it.
+                    self.light_off();
                     self.sleeper.power_off_unavailable(now)
                 }
             };
@@ -194,6 +199,10 @@ impl OwnSleep {
     }
 
     fn light_off(&mut self) {
+        // Already off: reading it again would save 0 for the wake.
+        if self.light.is_some() {
+            return;
+        }
         let Some(b) = self.backlight else { return };
         self.light = std::fs::read_to_string(b.path).ok().and_then(|v| v.trim().parse().ok());
         if let Err(e) = std::fs::write(b.path, "0") {
