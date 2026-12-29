@@ -2126,7 +2126,8 @@ kobo_fresh() {
     printf 'State:\tS (sleeping)\nSigIgn:\t0000000000000000\n' >"${S}/proc/1234/status"
     # rc.local mentions pulseaudio, as FW 5's does.
     for f in usr/local/Kobo/hindenburg usr/local/Kobo/nickel etc/init.d/z-nickel-hardware-status etc/rc.local; do
-        printf '#!/bin/sh\n# pulseaudio\necho "%s $*" >>"${VERSO_TEST_DIR}/calls"\ngrep "^SigIgn:" /proc/$$/status >"${VERSO_TEST_DIR}/sigign-%s"\n' \
+        # SigIgn first: the checks read its file as soon as the call is logged.
+        printf '#!/bin/sh\n# pulseaudio\ngrep "^SigIgn:" /proc/$$/status >"${VERSO_TEST_DIR}/sigign-%s"\necho "%s $*" >>"${VERSO_TEST_DIR}/calls"\n' \
             "${f##*/}" "${f##*/}" >"${S}/${f}"
         chmod 755 "${S}/${f}"
     done
