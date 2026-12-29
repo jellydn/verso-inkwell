@@ -23,7 +23,9 @@
 //! retried, so the driver is not cycled every retry; it comes back after a
 //! resume, at the wake, or when Verso exits. `up` returns at once and
 //! finishes in the background. A `down` that fails skips the suspend, as
-//! Inkwell's own sleep does, and the sleep machine tries again.
+//! Inkwell's own sleep does, and the sleep machine tries again. A `down`
+//! that works settles once more before the suspend, so a press made while
+//! it ran (up to seconds) wakes the book instead of being lost.
 
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
@@ -153,30 +155,38 @@ impl OwnSleep {
                     self.sleeper.prepared(true, now);
                     None
                 }
-                Action::Suspend => {
-                    if !self.wifi_down && !wlan("down") {
+                Action::Suspend if !self.wifi_down => {
+                    if wlan("down") {
+                        // `wlan down` takes up to seconds, with no key read: a
+                        // press then would wait past the suspend and fall in
+                        // AFTER_RESUME, so the wake takes two. Settle once more,
+                        // reading keys, and suspend after that.
+                        self.wifi_down = true;
+                        self.sleeper.prepared(true, Instant::now());
+                        None
+                    } else {
                         log::info!("suspend skipped: Wi-Fi did not go down");
                         wlan("up"); // whatever part of it stopped
                         self.sleeper.suspended(Err(()), Instant::now())
-                    } else {
-                        self.wifi_down = true;
-                        log::info!("suspending");
-                        // SAFETY: sync(2) takes no arguments and can't fail.
-                        unsafe { libc::sync() };
-                        match std::fs::write("/sys/power/state", "mem") {
-                            Ok(()) => {
-                                let now = Instant::now();
-                                log::info!("resumed");
-                                self.wifi_up();
-                                self.ignore_keys_until = Some(now + AFTER_RESUME);
-                                self.sleeper.woke(now)
-                            }
-                            // A busy driver, or the USB cable in: stays on the
-                            // sleep screen and tries again.
-                            Err(e) => {
-                                log::info!("suspend refused: {e}");
-                                self.sleeper.suspended(Err(()), Instant::now())
-                            }
+                    }
+                }
+                Action::Suspend => {
+                    log::info!("suspending");
+                    // SAFETY: sync(2) takes no arguments and can't fail.
+                    unsafe { libc::sync() };
+                    match std::fs::write("/sys/power/state", "mem") {
+                        Ok(()) => {
+                            let now = Instant::now();
+                            log::info!("resumed");
+                            self.wifi_up();
+                            self.ignore_keys_until = Some(now + AFTER_RESUME);
+                            self.sleeper.woke(now)
+                        }
+                        // A busy driver, or the USB cable in: stays on the
+                        // sleep screen and tries again.
+                        Err(e) => {
+                            log::info!("suspend refused: {e}");
+                            self.sleeper.suspended(Err(()), Instant::now())
                         }
                     }
                 }
