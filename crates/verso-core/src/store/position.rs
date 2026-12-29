@@ -348,11 +348,9 @@ impl Backend for StoreBackend {
             self.store.record_finished(&[(finish, self.stats.title().cloned())]);
         }
         drop(lock);
-        self.cached = Some((state, generation));
         // Home and Library show the new label on return.
-        if let Some((state, _)) = &self.cached {
-            self.store.sync_home(&self.id, state);
-        }
+        self.store.sync_home(&self.id, &state);
+        self.cached = Some((state, generation));
         Ok(())
     }
     fn stats(&mut self, sittings: &[Sitting]) -> Result<()> {
@@ -537,15 +535,14 @@ impl Writer {
                         Command::Flush(done) => {
                             write_stats(&mut backend, &mut failed_stats, Vec::new());
                             let result = retry(&mut backend, &mut unsaved, &mut failed_status);
+                            if result.is_ok() {
+                                was_error = false;
+                                backend.flush_home();
+                            }
                             // The UI can consume failure/recovery notifications even
                             // while waiting at a barrier. Keep the acknowledgement separate.
-                            // A retry that succeeds here is the recovery: nothing is left to retry.
-                            match &result {
-                                Ok(()) => {
-                                    report(Ok(()), &mut was_error, true);
-                                    backend.flush_home();
-                                }
-                                Err(e) => report(Err(anyhow::anyhow!("{e:#}")), &mut was_error, false),
+                            if let Err(e) = &result {
+                                report(Err(anyhow::anyhow!("{e:#}")), &mut was_error, false);
                             }
                             done(result);
                         }
@@ -795,27 +792,6 @@ mod tests {
         writer.flush().unwrap();
         assert_eq!(*seen.lock().unwrap(), vec![1, 1, 2]);
         assert!(writer.drain().last().unwrap().is_ok());
-    }
-    #[test]
-    fn a_flush_whose_retry_recovers_wakes_ui_with_the_recovery() {
-        let (wake, wakes) = mpsc::channel();
-        let mut attempt = 0;
-        let writer = Writer::start(
-            Waker::new(move || {
-                let _ = wake.send(());
-            }),
-            move |_| {
-                attempt += 1;
-                anyhow::ensure!(attempt > 1, "disk full");
-                Ok(())
-            },
-        );
-        writer.save(presented(1)).unwrap();
-        wakes.recv().unwrap();
-        assert!(writer.drain().next().unwrap().is_err());
-        writer.flush().unwrap();
-        wakes.recv_timeout(std::time::Duration::from_secs(5)).expect("the recovery wakes the UI");
-        assert!(writer.drain().last().unwrap().is_ok(), "and the sessions hear of it");
     }
     #[test]
     fn drop_completes_submitted_saves_and_retries_a_failed_one() {

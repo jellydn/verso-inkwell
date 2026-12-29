@@ -136,7 +136,8 @@ yet.
 | --- | --- |
 | **Reported working** | Kobo Libra Colour, Kobo Clara BW |
 | **Untested (device profiles included)** | Clara HD, Clara 2E, Clara Colour, Forma, Libra H2O, Libra 2, Nia, Elipsa 2E; Tolino Shine 5, Shine Color, Vision Color |
-| **Not supported** | Kobo models from before 2018, the original Elipsa and the Sage |
+| **Experimental, opt-in** | Kobo Sage, Kobo Elipsa, Tolino Epos 3 ([how to turn it on](docs/user-guide.md#kobo-sage-elipsa-and-tolino-epos-3-experimental)) |
+| **Not supported** | Kobo models from before 2018 |
 
 ## Install and update
 

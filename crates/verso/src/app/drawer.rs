@@ -96,6 +96,7 @@ impl App {
     /// Opens the Top Drawer over the top screen, unless a prompt is up.
     pub(super) fn open_drawer(&mut self) {
         if self.drawer.is_some()
+            || self.report_sheet.is_some()
             || self.asleep
             || self.exit_prompt.is_some()
             || self.usb_prompt.is_some()
@@ -1024,20 +1025,61 @@ pub(super) mod tests {
         tap(&mut d.app, exit);
         assert!(d.app.wants_exit() && !d.app.stop_ssh_on_exit);
         d.app.exit = false;
-        // A finished report says where it went.
+        // Supply a completed build without launching the device collector.
         d.app.report = Some(crate::report::Building::done(Ok("report-20261201-120000.txt".into())));
+        open_and_tap(&mut d, Tile::Report);
+        assert_eq!(d.app.toast.take().unwrap().text, "Creating problem report…");
+        struct BehindReport(Rc<Cell<bool>>, Rc<Cell<usize>>);
+        impl Screen for BehindReport {
+            fn draw(&mut self, _: &mut DrawCx) {}
+            fn on_gesture(&mut self, g: Gesture, _: &mut EventCx) -> Action {
+                if matches!(g, Gesture::Cancel(_)) {
+                    self.1.set(self.1.get() + 1);
+                }
+                Action::None
+            }
+            fn on_key(&mut self, _: KeyAction, _: &mut EventCx) -> Action {
+                panic!("page turn reached underlying screen")
+            }
+            fn set_covered(&mut self, covered: bool) {
+                self.0.set(covered);
+            }
+            fn can_auto_turn(&self) -> bool {
+                true
+            }
+        }
+        let covered = Rc::new(Cell::new(false));
+        d.app.push_screen(Box::new(BehindReport(covered.clone(), d.cancels.clone())));
+        assert!(d.app.can_auto_turn());
         assert!(d.app.busy());
+        let before = d.cancels.get();
+        d.app.on_gesture(Gesture::Down(Point::new(300, 600)));
         d.app.on_background();
+        assert_eq!(d.cancels.get(), before + 1);
+        d.app.on_gesture(Gesture::Tap(Point::new(300, 600)));
         assert!(d.app.report.is_none());
-        assert_eq!(d.app.toast.take().unwrap().text, "Report saved: report-20261201-120000.txt");
-        // One that finishes during sleep waits for the wake, so its toast is seen.
+        assert!(!d.app.can_auto_turn());
+        d.app.after_present();
+        assert!(covered.get());
+        d.app.on_key(KeyAction::PageNext, KeyFrom::Button);
+        d.app.report_sheet.as_mut().unwrap().simulate_send(Ok(()));
+        assert!(d.app.busy());
+        d.app.on_sleep();
+        d.app.on_wake();
+        d.app.report_sheet.as_ref().unwrap().assert_ready(None);
+        assert!(d.app.on_text_input(&TextInput::Dismiss));
+        assert!(d.app.report_sheet.is_none());
+        // One that finishes during sleep waits for the wake.
         d.app.report = Some(crate::report::Building::done(Ok("report-20261201-120100.txt".into())));
         d.app.on_sleep();
         d.app.on_background();
         assert!(d.app.report.is_some() && d.app.toast.is_none());
         d.app.on_wake();
         assert!(d.app.report.is_none());
-        assert_eq!(d.app.toast.take().unwrap().text, "Report saved: report-20261201-120100.txt");
+        d.app.report_sheet.as_mut().unwrap().simulate_send(Ok(()));
+        d.app.on_background();
+        assert!(d.app.report_sheet.is_none());
+        assert_eq!(d.app.toast.take().unwrap().text, "Report sent");
     }
 
     #[test]

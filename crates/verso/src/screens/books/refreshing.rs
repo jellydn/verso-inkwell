@@ -88,6 +88,11 @@ impl Books {
         let mut in_series = false;
         let mut shown: Vec<usize> = if let Some(view) = group_view {
             self.tiles = view.tiles;
+            if self.navigation.browse != Browse::Status {
+                verso_core::library::query::order_by_book_sort(&mut self.tiles, self.sort, books, &ranks, |t| {
+                    (&t.books, t.series.is_none() && t.group.is_empty())
+                });
+            }
             in_series = view.in_series;
             view.books.into_iter().filter(|&i| books.get(i).is_some_and(|b| b.available)).collect()
         } else {
@@ -397,6 +402,10 @@ impl Books {
     pub(super) fn visible_book_ids(&self) -> Vec<String> {
         self.grid.cells().into_iter().filter_map(|(i, _)| self.grid_book(i).map(|b| b.id.clone())).collect()
     }
+    /// The places of the group tiles on the current page.
+    pub(super) fn visible_places(&self) -> Vec<String> {
+        self.grid.cells().into_iter().filter_map(|(i, _)| self.tile(i).map(|t| t.place.clone())).collect()
+    }
     pub(super) fn save_navigation(&mut self) {
         if let Some(search) = &mut self.search {
             search.page = self.pager.page;
@@ -512,7 +521,9 @@ impl Books {
     }
     pub(super) fn jump_markers_for_listing(&self) -> Vec<(char, usize)> {
         let started = std::time::Instant::now();
-        let markers = if self.navigation.browse == Browse::Status && self.search.is_none() {
+        // Tiles in a Recently sort can fall in letter order by chance.
+        let recent_tiles = !self.tiles.is_empty() && matches!(self.sort, Sort::RecentlyRead | Sort::RecentlyAdded);
+        let markers = if recent_tiles || (self.navigation.browse == Browse::Status && self.search.is_none()) {
             Vec::new()
         } else {
             let per_page = self.grid.paging().per_page.max(1);

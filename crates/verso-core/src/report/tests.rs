@@ -183,9 +183,31 @@ fn scrubs_json_values_and_headers_without_known_secrets() {
 }
 
 #[test]
+fn scrubs_names_in_raw_logs_from_earlier_readers() {
+    for line in [
+        r#"book "Private", authors "Private", language "EN""#,
+        r#"library folders changed: ["Private"]"#,
+        "web app: received Private.epub → /mnt/us/Private.epub",
+        "web app: refusing Private.epub in /mnt/us/documents",
+        "web app: writing highlights zip entry Private.md",
+        "mDNS: advertising Private.local",
+        r#"Wi-Fi transfer: Ready at Some(192.168.1.23) as Some("Private")"#,
+        "web app: preparing a connection from 192.168.1.23:5000: bad",
+    ] {
+        let clean = Redactor::default().redact(line);
+        assert!(!clean.contains("Private") && !clean.contains("192.168."), "{clean}");
+    }
+}
+
+#[test]
 fn paths_keep_only_known_book_extensions() {
     for (path, expected) in [
         ("content://provider/Private%20Title.epub", "<path>.epub"),
+        ("/mnt/us/documents/My Book.epub", "<path>.epub"),
+        ("/mnt/base-us/Private/Title.PDF", "<path>.PDF"),
+        (r#"\/mnt\/onboard\/Private\/Book.epub"#, r#"<path>.epub"#),
+        ("/mnt/sd/Private", "<path>"),
+        ("/etc/foo /tmp/bar /proc/version /usr/bin", "/etc/foo /tmp/bar /proc/version /usr/bin"),
         ("/storage/emulated/0/My Book.PDF", "<path>.PDF"),
         (r#"/storage/A\"Private.epub"#, "<path>.epub"),
         ("/sdcard/Secret.folder", "<path>"),

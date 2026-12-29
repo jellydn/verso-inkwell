@@ -92,6 +92,10 @@ if [ "${1:-}" = "--restore-fb-bpp" ]; then
     [ -n "${VERSO_TEST_KOBO:-}" ] && echo "${2:-}" >"${VERSO_FB_SYSFS}/bits_per_pixel"
     exit 0
 fi
+if [ "${1:-}" = "--bluetooth-chip-off" ]; then
+    echo "bluetooth-chip-off" >>"${T}/calls"
+    exit 0
+fi
 # On Kobo, what the launcher passed on from Nickel and the firmware.
 [ -n "${VERSO_TEST_KOBO:-}" ] &&
     env | grep -E '^(PRODUCT|PLATFORM|WIFI_MODULE|INTERFACE|LANG|DBUS_SESSION_BUS_ADDRESS|NICKEL_HOME)=' | sort >"${T}/env"
@@ -2242,10 +2246,23 @@ log "launcher version 2"' "${KOBO_LAUNCHER}" >"${W}/launcher-2.sh"
     not_called 'pulseaudio'
     nickel_started_fw4
     not_called '^reboot'
+    not_called '^bluetooth-chip-off'
     logged "firmware 4.x, product nova, platform mx6sll-ntx"
     logged "launched from nickelmenu"
     installed_is 1
     no_update_state
+
+    begin "kobo: Bluetooth on an Allwinner model"
+    for bt in 1 0; do
+        kobo_fresh 4
+        mkdir -p "${S}/sys/devices/platform/bt/rfkill/rfkill0"
+        echo "${bt}" >"${S}/sys/devices/platform/bt/rfkill/rfkill0/state"
+        kobo_launch
+        runs_are "0.1.0"
+        n="$(grep -c '^bluetooth-chip-off' "${W}/calls")"
+        [ "${n}" = "${bt}" ] || fail "Bluetooth at ${bt} was powered off ${n} times"
+        [ "$(cat "${S}/sys/devices/platform/bt/rfkill/rfkill0/state")" = 0 ] || fail "Bluetooth stayed on"
+    done
 
     begin "kobo: firmware 5"
     kobo_fresh 5

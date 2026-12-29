@@ -20,6 +20,13 @@
 //!
 //! A finger that comes down in one of the model's `ColdSpot`s is ignored
 //! until it lifts.
+//!
+//! On the Sage and the Elipsa the stylus reports on the touch panel too, as a
+//! contact with `ABS_MT_TOOL_TYPE` 1 (a finger is 0), also while it hovers.
+//! With `Decoder::drop_pen` such a slot is ignored until it lifts, decided
+//! at the SYN_REPORT, since the tool type can follow the tracking id. evdev
+//! leaves it out while it doesn't change, so each slot keeps it across
+//! contacts.
 
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
@@ -39,6 +46,8 @@ pub const ABS_MT_POSITION_X: u16 = 0x35;
 pub const ABS_MT_POSITION_Y: u16 = 0x36;
 const ABS_MT_TOUCH_MAJOR: u16 = 0x30;
 pub const ABS_MT_TRACKING_ID: u16 = 0x39;
+pub const ABS_MT_TOOL_TYPE: u16 = 0x37;
+const MT_TOOL_PEN: i32 = 1;
 
 pub const MAX_SLOTS: usize = 10;
 
@@ -51,10 +60,13 @@ struct Slot {
     /// suppressed axis on the first tap never fires a phantom tap at 0.
     x: Option<i32>,
     y: Option<i32>,
+    /// The kernel's tool type, read only with `Decoder::drop_pen`.
+    tool: i32,
     /// What we last told the app about this slot.
     reported_id: i32,
     reported: Point,
-    /// The tracking id of a finger that came down in a cold spot; -1 when none.
+    /// The tracking id of a finger that came down in a cold spot, or of a
+    /// pen; -1 when none.
     ignored_id: i32,
     changed: bool,
 }
@@ -121,6 +133,8 @@ pub struct Decoder {
     pub x_range: (i32, i32),
     pub y_range: (i32, i32),
     pub protocol: Protocol,
+    /// Ignore a stylus's contacts (the module comment).
+    pub drop_pen: bool,
     slots: [Slot; MAX_SLOTS],
     slot: usize,
     /// After SYN_DROPPED, ignore everything up to the next SYN_REPORT.
@@ -135,21 +149,25 @@ impl Decoder {
             id: -1,
             x: None,
             y: None,
+            tool: 0,
             reported_id: -1,
             reported: Point::default(),
             ignored_id: -1,
             changed: false,
         };
-        Self { map, x_range, y_range, protocol, slots: [empty; MAX_SLOTS], slot: 0, dropping: false, held: false }
+        let slots = [empty; MAX_SLOTS];
+        Self { map, x_range, y_range, protocol, drop_pen: false, slots, slot: 0, dropping: false, held: false }
     }
 
-    /// The kernel's value of a position axis for each slot.
-    pub fn set_positions(&mut self, axis: u16, values: &[i32]) {
+    /// The kernel's value of a position axis, or of the tool type, for each
+    /// slot.
+    pub fn set_slot_values(&mut self, axis: u16, values: &[i32]) {
         for (slot, value) in self.slots.iter_mut().zip(values) {
-            if axis == ABS_MT_POSITION_X {
-                slot.x = Some(*value);
-            } else {
-                slot.y = Some(*value);
+            match axis {
+                ABS_MT_POSITION_X => slot.x = Some(*value),
+                ABS_MT_POSITION_Y => slot.y = Some(*value),
+                ABS_MT_TOOL_TYPE => slot.tool = *value,
+                _ => {}
             }
         }
     }
@@ -210,6 +228,10 @@ impl Decoder {
                 self.slots[self.slot].id = -1;
                 self.slots[self.slot].changed = true;
             }
+            (EV_ABS, ABS_MT_TOOL_TYPE) if self.drop_pen => {
+                self.slots[self.slot].tool = value;
+                self.slots[self.slot].changed = true;
+            }
             (EV_ABS, ABS_MT_POSITION_X) => {
                 self.slots[self.slot].x = Some(value);
                 self.slots[self.slot].changed = true;
@@ -242,6 +264,15 @@ impl Decoder {
             if slot.reported_id >= 0 && slot.reported_id != s.id {
                 out.push_back(touch(slot.reported_id, TouchPhase::Up, slot.reported, now));
                 slot.reported_id = -1;
+            }
+            if s.tool == MT_TOOL_PEN && s.id >= 0 {
+                // The type came in a later batch than the Down: end that touch.
+                if slot.reported_id >= 0 {
+                    out.push_back(touch(slot.reported_id, TouchPhase::Up, slot.reported, now));
+                    slot.reported_id = -1;
+                }
+                slot.ignored_id = s.id;
+                continue;
             }
             if s.id != s.ignored_id {
                 slot.ignored_id = -1;
@@ -800,6 +831,33 @@ mod tests {
         // Without spots (every other model), the same touch counts.
         d.map.cold_spots = &[];
         assert_eq!(feed(&mut d, &[(EV_ABS, ID, 3), (EV_ABS, X, 590), SYN]), [(3, Down, 399, 590)]);
+    }
+
+    #[test]
+    fn a_pen_makes_no_touch_while_a_finger_beside_it_does() {
+        const TOOL: u16 = ABS_MT_TOOL_TYPE;
+        let slot = |n| (EV_ABS, ABS_MT_SLOT, n);
+        let mut d = decoder(Protocol::MtB);
+        d.drop_pen = true;
+        // The tool type comes last, beside a finger.
+        let both = [&[slot(0)], &finger(1, 100, 200)[..], &[(EV_ABS, TOOL, 1), slot(1)], &finger(2, 300, 400), &[SYN]]
+            .concat();
+        assert_eq!(feed(&mut d, &both), [(2, Down, 300, 400)]);
+        assert_eq!(feed(&mut d, &[slot(0), (EV_ABS, X, 110), SYN, (EV_ABS, ID, -1), SYN]), []);
+        // The slot keeps its type: evdev doesn't repeat it for the next pen.
+        assert_eq!(feed(&mut d, &[(EV_ABS, ID, 3), (EV_ABS, X, 50), SYN, (EV_ABS, ID, -1), SYN]), []);
+        // The type read from the kernel after a reset counts too.
+        d.reset(0, false);
+        d.set_slot_values(TOOL, &[1]);
+        assert_eq!(feed(&mut d, &[(EV_ABS, ID, 4), SYN, (EV_ABS, ID, -1), SYN]), []);
+        // A finger in the pen's slot counts again.
+        assert_eq!(feed(&mut d, &[(EV_ABS, ID, 5), (EV_ABS, TOOL, 0), SYN]), [(5, Down, 50, 200)]);
+        // A type that comes after the Down ends that touch.
+        assert_eq!(feed(&mut d, &[(EV_ABS, TOOL, 1), SYN, (EV_ABS, X, 60), SYN]), [(5, Up, 50, 200)]);
+        // Without the filter (every other model) the type changes nothing.
+        let mut d = decoder(Protocol::MtB);
+        let tap = [&finger(1, 100, 200)[..], &[(EV_ABS, TOOL, 1), SYN]].concat();
+        assert_eq!(feed(&mut d, &tap), [(1, Down, 100, 200)]);
     }
 
     #[test]

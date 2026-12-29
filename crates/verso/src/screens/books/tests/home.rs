@@ -839,3 +839,65 @@ fn home_book_opens_from_its_summary_without_library_json() -> anyhow::Result<()>
     std::fs::remove_dir_all(root)?;
     Ok(())
 }
+
+#[test]
+fn crash_notice_survives_until_sent_or_explicitly_dismissed() -> anyhow::Result<()> {
+    use crate::report::{newest_unseen_crash, reports_dir, upload::SendError};
+
+    fn crash(books: &mut Books) -> &mut ReportSheet {
+        let Some(Overlay::Crash(sheet)) = &mut books.overlay else { panic!("expected crash sheet") };
+        sheet
+    }
+
+    let t = Theme::for_dpi(300);
+    let screen = Rect::new(0, 0, 1272, 1696);
+    let (store, root) = collection_fixture("crash-notice")?;
+    let reports = reports_dir(&root);
+    std::fs::create_dir_all(&reports)?;
+    for (index, dismiss) in [false, true].into_iter().enumerate() {
+        std::fs::write(reports.join(format!("crash-20261122-12300{index}.txt")), "crash")?;
+        let mut books = Books::with_store(&t, screen, Rc::new(Worker::stub()), store.clone());
+        // The scan's own toast (the fixture's missing /other/books) comes first.
+        wait_while(&mut books, &t, screen, |b| b.scanning);
+        let notice = books.home_view.notice_rect.center();
+        with_cx(&t, screen, |cx| {
+            tap(&mut books, notice, cx);
+            if dismiss {
+                crash(&mut books).simulate_send(Ok(()));
+                let button = crash(&mut books).secondary_rect().center();
+                tap(&mut books, button, cx);
+                books.on_background(cx);
+                assert!(cx.toast.is_none());
+            } else {
+                crash(&mut books).simulate_send(Err(SendError::Offline));
+                assert!(books.busy());
+                books.on_background(cx);
+                crash(&mut books).assert_ready(Some(SendError::Offline));
+                assert!(newest_unseen_crash(&root).is_some());
+
+                for point in [Point::new(600, 300), Point::new(1190, 970)] {
+                    crash(&mut books).simulate_send(Ok(()));
+                    tap(&mut books, point, cx);
+                    books.on_background(cx);
+                    assert!(books.overlay.is_none());
+                    assert!(newest_unseen_crash(&root).is_some());
+                    tap(&mut books, notice, cx);
+                }
+
+                crash(&mut books).simulate_send(Ok(()));
+                books.on_sleep();
+                books.on_background(cx);
+                crash(&mut books).assert_ready(None);
+                assert!(newest_unseen_crash(&root).is_some());
+
+                crash(&mut books).simulate_send(Ok(()));
+                books.on_background(cx);
+                assert_eq!(cx.toast.take().unwrap().text, "Report sent");
+            }
+            assert!(books.overlay.is_none() && books.crash_notice.is_none());
+            assert!(newest_unseen_crash(&root).is_none());
+        });
+    }
+    std::fs::remove_dir_all(root)?;
+    Ok(())
+}

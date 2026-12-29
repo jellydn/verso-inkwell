@@ -110,6 +110,9 @@ fn main() {
         };
         std::process::exit(if platform::wifi_chip(on) { 0 } else { 1 });
     }
+    if std::env::args().nth(1).as_deref() == Some("--bluetooth-chip-off") {
+        std::process::exit(if platform::bluetooth_chip_off() { 0 } else { 1 });
+    }
     if std::env::args().nth(1).as_deref() == Some("--restore-fb-bpp") {
         if let Some(val) = std::env::args().nth(2).and_then(|s| s.parse::<u32>().ok()) {
             platform::restore_fb_bpp(val);

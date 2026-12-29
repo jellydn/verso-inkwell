@@ -165,13 +165,12 @@ fn set_clock_from_rtc() -> io::Result<()> {
     Ok(())
 }
 
-/// Starts the power-off: `poweroff` on MediaTek, `poweroff -f` on i.MX, as
-/// KOReader does.
-pub fn power_off(mtk: bool) -> io::Result<()> {
+/// Starts the power-off, with `-f` when `force` (`kobo_profiles::forced_poweroff`).
+pub fn power_off(force: bool) -> io::Result<()> {
     // SAFETY: sync(2) takes no arguments and can't fail.
     unsafe { libc::sync() };
     let mut command = std::process::Command::new("poweroff");
-    if !mtk {
+    if force {
         command.arg("-f");
     }
     command.spawn().map(drop)

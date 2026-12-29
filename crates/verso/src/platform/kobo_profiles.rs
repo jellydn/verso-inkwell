@@ -1,20 +1,23 @@
 //! What Verso knows about each Kobo model, keyed by FBInk's device id
 //! (`FBInkState.device_id`), and which models it refuses.
 //!
-//! The scope is the kobo-support plan's: the i.MX6SLL/ULL models from 2018
-//! on and the MediaTek ones. The sunxi Elipsa and Sage and everything from
-//! before 2018 are refused (`refusal`). An id in neither list runs with the
-//! untested-model notice, as on Kindle.
+//! The scope is the i.MX6SLL/ULL models from 2018 on, the MediaTek ones and
+//! the Allwinner ("sunxi") Sage and Elipsa. The last two are experimental:
+//! refused (`refusal`) until the owner makes an opt-in file (`opted_in`), as
+//! everything from before 2018 and every other Allwinner board always is. An
+//! id in neither list runs with the untested-model notice, as on Kindle.
 //!
 //! Sources: the ids are FBInk's `fbink.h` and `fbink_device_id.c` (submodule
 //! at bab62e96); lights, page buttons, gyros, touch protocols and the
 //! wait-for quirk are KOReader's `frontend/device/kobo/device.lua` and
-//! `powerd.lua` (master, 2026-12-05). A Tolino running Tolino firmware gets
+//! `powerd.lua` (master, 2026-12-05; the sunxi models 2026-12-28). A Tolino running Tolino firmware gets
 //! its Kobo twin's id plus `TOLINO_OFFSET` (300): the Vision Color is 690,
 //! the Libra Colour board it shares is 390. A twin is the same board, so it
 //! shares its Kobo's profile, or its refusal.
 //!
 //! Nobody has reported on a model yet, so none is `tested`.
+
+use std::path::Path as FsPath;
 
 use super::input_scan::RotationMap;
 use super::touch::Protocol;
@@ -49,6 +52,8 @@ pub enum Family {
     Mk9_10,
     /// MediaTek hwtcon: regions aligned to 16 px, night mode global.
     Mtk,
+    /// Allwinner B300: FBInk draws in a buffer of its own (`Column::Sunxi`).
+    Sunxi,
 }
 
 /// How the frontlight's brightness is set, on a 0..=100 scale.
@@ -84,7 +89,7 @@ pub const MIXERS: [&str; 3] = [AW99703, LM3630A, TLC5947];
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Warmth {
     pub mixer: Mixer,
-    /// The mixer takes `10 - warmth` (every model in scope; not the Sage).
+    /// The mixer takes `10 - warmth` (every model but the Sage).
     pub inverted: bool,
 }
 
@@ -122,6 +127,9 @@ pub struct Profile {
     pub gyro: Option<&'static RotationMap>,
     /// The touch panel's report protocol (`touch.rs`).
     pub touch: Protocol,
+    /// A stylus reports on the touch panel too, and its contacts are dropped
+    /// (`Decoder::drop_pen`).
+    pub drop_pen: bool,
     /// `MXCFB_WAIT_FOR_UPDATE_COMPLETE` can time out for no reason: sleep
     /// instead of waiting (KOReader's `hasReliableMxcWaitFor = no`).
     pub unreliable_wait_for: bool,
@@ -138,6 +146,7 @@ const fn profile(ids: &'static [u16], model: &'static str, family: Family, light
         page_buttons: false,
         gyro: None,
         touch,
+        drop_pen: false,
         unreliable_wait_for: false,
     }
 }
@@ -152,7 +161,7 @@ const fn with_keys_and_gyro(profile: Profile) -> Profile {
     Profile { page_buttons: true, gyro: Some(&GYRO), ..profile }
 }
 
-use Family::{Mk7, Mk9_10, Mtk};
+use Family::{Mk7, Mk9_10, Mtk, Sunxi};
 use Mixer::{Path, Probe};
 use Protocol::{MtB, Phoenix, Snow};
 
@@ -195,11 +204,29 @@ pub const PROFILES: &[Profile] = &[
         unreliable_wait_for: true,
         ..profile(&[382], "Kobo Nia (2020)", Mk7, Light { brightness: Brightness::NtxIo, warmth: None }, Phoenix)
     },
+    // Allwinner B300, 2021: opt-in (`refusal`).
+    Profile {
+        tolino: Some("Tolino Epos 3 (2021)"),
+        drop_pen: true,
+        // Unlike every other mixer, the Sage's takes the warmth as it is.
+        ..with_keys_and_gyro(profile(
+            &[383],
+            "Kobo Sage (2021)",
+            Sunxi,
+            Light { brightness: Brightness::Sysfs, warmth: Some(Warmth { mixer: Probe, inverted: false }) },
+            MtB,
+        ))
+    },
+    Profile {
+        drop_pen: true,
+        gyro: Some(&GYRO),
+        ..profile(&[387], "Kobo Elipsa (2021)", Sunxi, Light { brightness: Brightness::NtxIo, warmth: None }, MtB)
+    },
 ];
 
 /// sunxi (Allwinner B300) boards, the Sage (383) and the Elipsa (387).
-/// FBInk drives their separate ION/disp2 display path, but Verso's refresh
-/// and sleep rules are untested on it.
+/// FBInk drives their separate ION/disp2 display path; Verso's refresh and
+/// sleep rules are untested on it, so they are opt-in.
 const SUNXI: &[u16] = &[383, 387];
 
 /// The models before 2018: Touch A/B/C (300, 310, 320), Glo (330), Mini
@@ -213,10 +240,20 @@ const PRE_2018: &[u16] = &[300, 310, 320, 330, 340, 350, 360, 370, 371, 372, 373
 const ELIPSA_2E: u16 = 389;
 
 /// The waveform rules for this id. `is_mtk` is FBInk's, which also knows
-/// MediaTek models missing from the table. `Family` has no Elipsa 2E
-/// exception, so it is made here by id.
-pub fn column(id: u16, is_mtk: bool) -> Column {
-    Column::Kobo { full_reagl: is_mtk && board(id) != ELIPSA_2E }
+/// MediaTek models missing from the table, and `sunxi` its `is_sunxi`.
+/// `Family` has no Elipsa 2E exception, so it is made here by id.
+pub fn column(id: u16, is_mtk: bool, sunxi: bool) -> Column {
+    if sunxi || SUNXI.contains(&board(id)) {
+        Column::Sunxi
+    } else {
+        Column::Kobo { full_reagl: is_mtk && board(id) != ELIPSA_2E }
+    }
+}
+
+/// Whether powering off is `poweroff -f`, which skips init: on the i.MX
+/// models only, as KOReader does it.
+pub fn forced_poweroff(column: Column, is_mtk: bool) -> bool {
+    !is_mtk && column != Column::Sunxi
 }
 
 /// The Elipsa 2E's eclipse waveforms break below 32 bpp (FBInk's
@@ -230,13 +267,30 @@ pub fn lookup(id: u16) -> Option<&'static Profile> {
     PROFILES.iter().find(|p| p.ids.contains(&board))
 }
 
+/// The files in Verso's folder that switch on the Allwinner models. Windows
+/// hides a `.txt` it adds, so both names count.
+const OPT_IN: [&str; 2] = ["try-allwinner", "try-allwinner.txt"];
+
+/// Whether the owner made the opt-in file in `app` (`.adds/verso`).
+pub fn opted_in(app: &FsPath) -> bool {
+    OPT_IN.iter().any(|name| app.join(name).exists())
+}
+
 /// Why Verso refuses to run on this device, for the Unsupported screen, or
 /// `None` when it runs. `sunxi` is FBInk's `is_sunxi`, which also catches
-/// a sunxi board missing from `SUNXI`.
-pub fn refusal(id: u16, sunxi: bool) -> Option<String> {
+/// a sunxi board missing from `SUNXI`; `opted_in` lets the known ones run.
+pub fn refusal(id: u16, sunxi: bool, opted_in: bool) -> Option<String> {
     let board = board(id);
     let name = device_name(id);
-    if sunxi || SUNXI.contains(&board) {
+    if SUNXI.contains(&board) {
+        (!opted_in).then(|| {
+            format!(
+                "support for its Allwinner display is experimental. \
+                 To try it, add the file .adds/verso/{} (device id {id}).",
+                OPT_IN[0]
+            )
+        })
+    } else if sunxi {
         Some(format!("its Allwinner display hasn't been tested with Verso (device id {id})."))
     } else if PRE_2018.contains(&board) {
         Some(format!("Verso needs a {name} from 2018 or later (device id {id})."))
@@ -297,8 +351,7 @@ mod tests {
         assert_eq!(name(380), Some("Kobo Forma (2018)"));
         assert_eq!(name(677), Some("Kobo Forma (2018)"), "Epos 2");
         assert_eq!((name(392), name(1390), name(0)), (None, None, None));
-        let mut ids: Vec<u16> =
-            PROFILES.iter().flat_map(|p| p.ids.iter().copied()).chain(SUNXI.iter().copied()).collect();
+        let mut ids: Vec<u16> = PROFILES.iter().flat_map(|p| p.ids.iter().copied()).collect();
         ids.extend(PRE_2018);
         let n = ids.len();
         ids.sort_unstable();
@@ -307,22 +360,52 @@ mod tests {
     }
 
     #[test]
-    fn sunxi_and_pre_2018_ids_are_refused() {
-        for id in [387, 383, 683, 360, 374, 378, 381, 671, 675] {
-            assert!(refusal(id, false).is_some(), "{id}");
+    fn allwinner_models_are_opt_in_and_pre_2018_ids_refused() {
+        for id in [360, 374, 378, 381, 671, 675] {
+            assert!(refusal(id, false, true).is_some(), "{id}");
         }
-        assert!(refusal(383, false).unwrap().contains("Allwinner"));
-        assert_eq!(refusal(675, false).unwrap(), "Verso needs a Tolino from 2018 or later (device id 675).");
-        // FBInk's flag refuses a sunxi board the list doesn't know.
-        assert!(refusal(399, true).is_some_and(|r| r.contains("Allwinner")));
-        // Every model in the table runs, and so does an unknown id.
-        for p in PROFILES {
+        assert_eq!(refusal(675, false, false).unwrap(), "Verso needs a Tolino from 2018 or later (device id 675).");
+        for id in [383, 683, 387] {
+            assert!(refusal(id, true, false).is_some_and(|r| r.contains(".adds/verso/try-allwinner")), "{id}");
+            assert_eq!(refusal(id, true, true), None, "{id}");
+        }
+        // FBInk's flag refuses a sunxi board the list doesn't know, file or not.
+        for opted_in in [false, true] {
+            assert!(refusal(399, true, opted_in).is_some_and(|r| r.contains("hasn't been tested")));
+        }
+        assert_eq!(device_name(683), "Tolino");
+        assert_eq!(model(683, "").name, "Tolino Epos 3 (2021)");
+        // Every other model in the table runs without the file, and so does
+        // an unknown id.
+        for p in PROFILES.iter().filter(|p| p.family != Sunxi) {
             for &id in p.ids {
-                assert_eq!(refusal(id, false), None, "{}", p.model);
-                assert_eq!(refusal(id + TOLINO_OFFSET, false), None, "{} twin", p.model);
+                assert_eq!(refusal(id, false, false), None, "{}", p.model);
+                assert_eq!(refusal(id + TOLINO_OFFSET, false, false), None, "{} twin", p.model);
             }
         }
-        assert_eq!(refusal(399, false), None);
+        assert_eq!(refusal(399, false, false), None);
+    }
+
+    #[test]
+    fn either_opt_in_file_counts() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(!opted_in(dir.path()));
+        for name in ["try-allwinner", "try-allwinner.txt"] {
+            std::fs::write(dir.path().join(name), "").unwrap();
+            assert!(opted_in(dir.path()), "{name}");
+            std::fs::remove_file(dir.path().join(name)).unwrap();
+        }
+    }
+
+    #[test]
+    fn only_imx_models_power_off_with_force() {
+        let forced: Vec<_> = PROFILES
+            .iter()
+            .filter(|p| forced_poweroff(column(p.ids[0], p.family == Mtk, p.family == Sunxi), p.family == Mtk))
+            .map(|p| p.family)
+            .collect();
+        assert!(forced.iter().all(|f| matches!(f, Mk7 | Mk9_10)));
+        assert_eq!(forced.len(), PROFILES.iter().filter(|p| matches!(p.family, Mk7 | Mk9_10)).count());
     }
 
     #[test]
@@ -357,10 +440,12 @@ mod tests {
         );
         assert_eq!(models(|p| p.touch == Phoenix), ["Kobo Nia (2020)"]);
         // REAGL and its kin go FULL on MediaTek, except on the Elipsa 2E.
-        let full = |id| column(id, lookup(id).is_some_and(|p| p.family == Mtk)) == Column::Kobo { full_reagl: true };
+        let full =
+            |id| column(id, lookup(id).is_some_and(|p| p.family == Mtk), false) == Column::Kobo { full_reagl: true };
         assert_eq!([390, 690, 391, 393, 389, 388, 377].map(full), [true, true, true, true, false, false, false]);
         assert!(eclipse_needs_32bpp(389) && !eclipse_needs_32bpp(390));
-        assert_eq!(models(|p| p.light.warmth.is_none()), ["Kobo Nia (2020)"]);
+        assert_eq!(models(|p| p.light.warmth.is_none()), ["Kobo Nia (2020)", "Kobo Elipsa (2021)"]);
+        assert_eq!(models(|p| p.drop_pen), ["Kobo Sage (2021)", "Kobo Elipsa (2021)"]);
     }
 
     #[test]
@@ -373,8 +458,9 @@ mod tests {
         let read = |id: u16| lookup(id).and_then(|p| p.gyro).map(|map| (0x16..=0x1c).map(|c| rotation(map, c)));
         let expected =
             [None, Some(PortraitFlipped), Some(Portrait), Some(Landscape), Some(LandscapeFlipped), None, None];
-        // Libra Colour, Vision Color, Elipsa 2E, Libra 2, Forma, Epos 2, Libra H2O.
-        for id in [390, 690, 389, 388, 377, 677, 384] {
+        // Libra Colour, Vision Color, Elipsa 2E, Libra 2, Forma, Epos 2, Libra
+        // H2O, Sage, Elipsa.
+        for id in [390, 690, 389, 388, 377, 677, 384, 383, 387] {
             assert!(read(id).is_some_and(|codes| codes.eq(expected)), "{id}");
         }
         // Clara BW, Clara Colour, Clara 2E, Clara HD, Nia: no gyro.

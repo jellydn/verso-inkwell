@@ -1,6 +1,7 @@
 //! Kobo backend, written so far up to input (the kobo-support plan, Phase
 //! 4). `open` identifies the device through FBInk and names it; a model
-//! Verso refuses (sunxi, or older than 2018) gets the Unsupported screen.
+//! Verso refuses (`kobo_profiles::refusal`: older than 2018, or Allwinner
+//! without the opt-in file) gets the Unsupported screen.
 //! Otherwise the display switches to 8 bpp (32 on color panels) at the
 //! canonical upright rotation and follows Kobo's waveform rules
 //! (`eink::display`).
@@ -140,18 +141,30 @@ pub fn restore_fb_grayscale(value: u8) {
 /// `moal` and on models without `sdio_wifi_pwr.ko`. As KOReader's
 /// `ntx_io.lua` does it (unchecked on a device). False when it failed.
 pub fn wifi_chip(on: bool) -> bool {
-    use std::os::unix::fs::OpenOptionsExt;
     const CM_WIFI_CTRL: libc::c_ulong = 208;
+    ntx_io("wifi-chip", CM_WIFI_CTRL, on)
+}
+
+/// Powers an Allwinner Kobo's Bluetooth chip off, for the launcher (`verso
+/// --bluetooth-chip-off`), with KOReader's `koreader.sh`'s request
+/// (unchecked on a device). False when it failed.
+pub fn bluetooth_chip_off() -> bool {
+    ntx_io("bluetooth-chip-off", 126, false)
+}
+
+/// Switches something through `/dev/ntx_io`; `what` names it in an error.
+fn ntx_io(what: &str, request: libc::c_ulong, on: bool) -> bool {
+    use std::os::unix::fs::OpenOptionsExt;
     let device = std::fs::File::options().read(true).custom_flags(libc::O_NONBLOCK).open("/dev/ntx_io");
     let result = device.and_then(|f| {
         // SAFETY: an ioctl with an int argument on an fd we own.
-        match unsafe { libc::ioctl(f.as_raw_fd(), CM_WIFI_CTRL as _, libc::c_int::from(on)) } {
+        match unsafe { libc::ioctl(f.as_raw_fd(), request as _, libc::c_int::from(on)) } {
             0 => Ok(()),
             _ => Err(std::io::Error::last_os_error()),
         }
     });
     if let Err(e) = &result {
-        eprintln!("wifi-chip: /dev/ntx_io: {e}");
+        eprintln!("{what}: /dev/ntx_io: {e}");
     }
     result.is_ok()
 }
@@ -171,16 +184,21 @@ impl Kobo {
                 st.has_color_panel,
                 st.bpp,
             );
-            if let Some(reason) = kobo_profiles::refusal(id, st.is_sunxi) {
+            let opted_in = kobo_profiles::opted_in(super::storage::paths().app());
+            if let Some(reason) = kobo_profiles::refusal(id, st.is_sunxi, opted_in) {
                 return Err(reason);
             }
+            let column = kobo_profiles::column(id, st.is_mtk, st.is_sunxi);
+            // Sunxi's framebuffer state means nothing: `Display::open` locks
+            // FBInk upright instead, and there's nothing to hand back.
+            let sunxi = column == Column::Sunxi;
             // SAFETY: FBInk is initialised, so its rotation map is set.
-            let upright = unsafe { fb::fbink_rota_canonical_to_native(CANONICAL_UPRIGHT) };
+            let upright = (!sunxi).then(|| unsafe { fb::fbink_rota_canonical_to_native(CANONICAL_UPRIGHT) });
             let profile = kobo_profiles::lookup(id);
             Ok(Setup {
-                rotate: Some(upright),
-                bpp: Some(if st.has_color_panel { 32 } else { 8 }),
-                column: kobo_profiles::column(id, st.is_mtk),
+                rotate: upright,
+                bpp: (!sunxi).then_some(if st.has_color_panel { 32 } else { 8 }),
+                column,
                 unreliable_wait_for: profile.map_or(st.unreliable_wait_for, |p| p.unreliable_wait_for),
                 eclipse_needs_32bpp: kobo_profiles::eclipse_needs_32bpp(id),
             })
@@ -228,7 +246,10 @@ impl Kobo {
             orientation: Orientation::Portrait,
             cold_spots: &[],
         };
-        let (touch, keys) = input::open_kobo(mapping, profile.map(|p| p.touch), profile.and_then(|p| p.gyro))?;
+        let (mut touch, keys) = input::open_kobo(mapping, profile.map(|p| p.touch), profile.and_then(|p| p.gyro))?;
+        if profile.is_some_and(|p| p.drop_pen) {
+            touch.drop_pen();
+        }
         log::debug!("startup stage: kobo open input_us={}", t0.elapsed().as_micros());
         let mtk = display.session.is_mtk;
         let conf = nickel_conf();
@@ -403,7 +424,8 @@ impl Kobo {
             light.off();
         }
         super::wifi::off_before_sleep();
-        if let Err(e) = suspend::power_off(self.mtk) {
+        let force = kobo_profiles::forced_poweroff(self.display.caps().column, self.mtk);
+        if let Err(e) = suspend::power_off(force) {
             log::error!("powering off: {e}");
             self.sleeper.power_off_failed();
         }
@@ -777,7 +799,9 @@ impl Platform for Kobo {
     }
 
     fn check_frame(&mut self, canvas: &Canvas) -> Option<FrameCheck> {
-        Some(self.display.check_frame(canvas))
+        // On sunxi Verso draws in a buffer of its own, which can't show what
+        // another app drew.
+        (self.display.caps().column != Column::Sunxi).then(|| self.display.check_frame(canvas))
     }
 
     fn failed_refreshes(&self) -> u32 {

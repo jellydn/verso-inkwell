@@ -11,9 +11,11 @@
 //! the place is the whole library, so it starts on All books.
 //!
 //! A location is `Navigation::browse` with its `group` and `series`
-//! keys; `group_pages` keep each one's page. Group order is the groups'
-//! own (by name); Sort orders books inside a group, except inside a series,
-//! which is always in series order.
+//! keys; `group_pages` keep each one's page. Sort orders the books in
+//! a group, except inside a series, which is always in series order. Groups
+//! and series sub-folders are by name, or by their most recent book in the
+//! Recently sorts; Unknown author and Standalones stay last, and Status keeps
+//! its fixed order.
 //!
 //! Status groups are built here from `states` once every book's state is
 //! loaded: a large library asks the worker for them (a warm-up for the Status

@@ -3,6 +3,9 @@
 //! Reports are built by `verso/tools/report.sh` (POSIX sh + BusyBox awk) so the
 //! same script works from Settings, from KUAL when Verso can't start, and from
 //! the launcher after a crash.
+//! Uploads are separate one-shot jobs started only by the reader.
+
+pub mod upload;
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -20,13 +23,6 @@ use verso_core::device::Waker;
 pub struct CrashNotice {
     /// File name under `verso/reports/`, e.g. `crash-20261122-123000.txt`.
     pub filename: String,
-}
-
-impl CrashNotice {
-    /// Where the user finds the report over USB ([`shown_path`]).
-    pub fn display_path(&self) -> String {
-        shown_path(&self.filename)
-    }
 }
 
 /// The report `filename` as the user finds it over USB, from the root of
