@@ -56,12 +56,12 @@ instead.
   permission or database error, run each one as
   `/var/local/kmc/bin/su -c "<command>"` instead.
 - **KPM without Wi-Fi:** this needs kTerm already installed, or SSH. Download
-  the `.kpkg` file from the release, such as `verso-0.6.8.kpkg`. Copy it over
+  the `.kpkg` file from the release, such as `verso-0.7.0.kpkg`. Copy it over
   USB to the top folder of the Kindle drive, next to the `documents` folder,
   not inside it. Keep its name exactly as it is; some browsers add `.gz` or
   `.tar` to it, so remove anything added. Eject the Kindle, open kTerm and run
   the command with the real file name, for example
-  `/var/local/kmc/bin/kpm install file:///mnt/us/verso-0.6.8.kpkg`.
+  `/var/local/kmc/bin/kpm install file:///mnt/us/verso-0.7.0.kpkg`.
 - **KUAL:** the same zip adds a KUAL entry. Open **KUAL → Verso → Start Verso**.
 
 **Copying from Windows to newer Kindles:** newer Kindles connect to a
@@ -570,9 +570,12 @@ it to EPUB or PDF with Calibre for a better result.
   on the page. You can turn this off in **Settings → Reading → Tap zones**.
 - **Reading mark:** long-press the left or right page margin beside a line to
   place a small dot where you stopped reading. Keep holding and drag up or down
-  to move it, or long-press the dot to remove it. The dot stays across sleep
-  and closing the book, and it does not appear in **Notes**. Following a link
-  or jumping to another page keeps it, so you can come back to it. It clears
+  to move it, or long-press the dot to remove it. The dot stays when the
+  device sleeps or you close the book. In books with reflowable text, Verso
+  tries to follow a word on the marked line when you rotate the screen or
+  change the layout. If Verso can't find a word, the dot stays at its original
+  spot on the original page. The dot does not appear in **Notes**. Following a
+  link or jumping to another page keeps it, so you can come back to it. It clears
   on its own when you turn a page. You can turn this off in **Settings →
   Reading → Tap zones**. Comics have no reading mark: there, a long-press
   zooms into a panel, or into a quarter of the page (see **Page view**).
@@ -1021,6 +1024,13 @@ something in layout 2, it is layout 1 with both bars and the progress line off.
   word. Each dictionary can match a
   different length, so the selection follows the dictionary you pick. Words
   you tap inside a definition are looked up the same way.
+- **Japanese verbs and adjectives:** long-press a conjugated word, such as 飲
+  in 飲んでいた, and the card shows its dictionary form, 飲む. The word you
+  press must end within eight characters of where Verso starts reading it,
+  which can be up to two characters before your finger. For a longer form, drag
+  across the whole word, without the punctuation after it. When the part you
+  press is a word by itself, such as 戻 in 取り戻した, the card can show that
+  word (戻す) instead of the compound (取り戻す).
 - **Passage:** long-press and drag across the text, or adjust the handles after
   you lift your finger, to open the floating bar: **Highlight**, **Note**,
   **Search**, **Dict**, **Wiki**, **Translate** and **Extend**. To select
@@ -1143,6 +1153,8 @@ Verso matches inflected words (such as *ran* or *mice*) to their dictionary
 headwords automatically:
 
 - **English:** built-in rules, plus WordNet 3.0's list of irregular forms.
+- **Japanese:** built-in rules for verb and adjective endings, such as
+  貸さなかった to 貸す.
 - **Russian:** the OpenCorpora pack from [Downloads](#downloads), which handles
   `ё`/`е` and stress marks.
 - **Arabic and Hebrew:** vowel marks are ignored, so fully vocalized text
@@ -1488,7 +1500,8 @@ The **Sync options** page sets when the Automatic directions run:
 
 When another device has a newer position, Verso shows a card like
 *"Phone: p. 214 · 62% · 2 hours ago"*, with **Stay here**
-and **Go there**. Turning the page counts as **Stay here**. Opening the menu
+and **Go there**. The page follows your **Page numbers** setting. Turning the
+page counts as **Stay here**. Opening the menu
 only hides the card: it comes back when you close the menu. If you go to
 another page in a different way, such as from Contents, the offer moves to a
 small pill over the page. An answer that arrives after you've turned the page,
@@ -1771,8 +1784,8 @@ Two pages are worth a note:
   file comes back. Thin fonts can be hard to read at small sizes on e-ink.
 - **Language** (in Display → Interface) sets the language of Verso's menus,
   buttons and messages: English, Russian, Catalan, Brazilian Portuguese,
-  European Portuguese, Bulgarian, Spanish, French, Turkish or Simplified
-  Chinese. The change applies at once, with one full
+  European Portuguese, Bulgarian, Spanish, German, French, Hungarian, Turkish or
+  Simplified Chinese. The change applies at once, with one full
   refresh. Text that isn't translated yet shows in English. Choosing a
   language also adds its keyboard layout, when Verso has one.
 - **Advanced → Background prelayout** lets Verso prepare books you’re likely

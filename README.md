@@ -82,7 +82,7 @@ back when you exit.
   previews, search with an on-screen keyboard, finished-book tracking and
   one-way KOReader progress and highlight import.
 - **Offline dictionaries:** StarDict lookup with sets, language routing,
-  built-in English and Russian word forms, and optional Hunspell dictionaries
+  built-in English and Japanese word forms, Russian ones to download, and optional Hunspell dictionaries
   for other languages. Reuses KOReader's dictionary folder automatically.
 - **Wikipedia and Translate:** tabs on the same lookup card, over your Wi-Fi,
   only when you ask.
@@ -182,7 +182,7 @@ See the [Android guide](docs/android-guide.md) for the rest.
   with `;kpm launch verso`. Without Wi-Fi, copy the release's `.kpkg` to the
   top folder of the Kindle drive over USB (next to `documents/`, with its name
   unchanged) and install it from kTerm or SSH, for example
-  `/var/local/kmc/bin/kpm install file:///mnt/us/verso-0.6.8.kpkg`.
+  `/var/local/kmc/bin/kpm install file:///mnt/us/verso-0.7.0.kpkg`.
 - **KUAL:** if you already use KUAL, you can also start Verso from
   **KUAL → Verso → Start Verso** (included in the same zip).
 

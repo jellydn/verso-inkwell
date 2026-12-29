@@ -167,6 +167,8 @@ library-media-on-audiobooks = Showing audiobooks only. Show all
 library-show-all = Show all
 library-empty-audiobooks = No audiobooks here.
 library-add = Add
+library-import-books-hint = Verso keeps its own copy
+library-add-folder-hint = Read books where they are
 
 library-search = Search
 library-search-placeholder = Search books
@@ -557,6 +559,7 @@ import-error-too-large =
         [markdown] This file is larger than the 16 MB limit for Markdown books.
         [fb2-or-text] This file is larger than the 256 MB limit for FB2 and text books.
         [epub-or-audio] This file is larger than the 16 GB limit for EPUB books and audiobooks.
+        [comic] This file is larger than the 16 GB limit for comics.
        *[book] This file is larger than the 2 GB limit for books of this type.
     }
 import-error-hidden-text = Verso doesn't import text files named like README or LICENSE. Try renaming this one.
@@ -1646,7 +1649,7 @@ discovery-books =
         [one] 1 book
        *[other] { $count } books
     }
-discovery-add-folder = Choose a folder
+discovery-add-folder = Add a folder
 discovery-rescan = Scan folders again
 discovery-stop = Stop discovery
 discovery-words-add-folder = add, folder, choose, storage, import, link, scan
@@ -1654,7 +1657,7 @@ discovery-words-rescan = rescan, scan, refresh, update, find books, folder
 discovery-words-stop = stop, cancel, discovery, scan
 discovery-section-folders = Folders
 discovery-section-books = Books
-discovery-no-folders = No folders chosen yet. Choose a folder to read its books where they are.
+discovery-no-folders = No folders added yet. Add a folder to read its books where they are.
 discovery-folder-actions = Folder actions
 discovery-folder-reconnect = Reconnect
 discovery-folder-unlink = Unlink folder…
@@ -1981,6 +1984,7 @@ storyteller-problem-no-browser = This server doesn’t offer browser sign-in. Ch
 storyteller-problem-denied = The sign-in was denied on the server’s page.
 storyteller-problem-expired = The sign-in wasn’t approved in time. Try again.
 storyteller-problem-not-allowed = This token doesn’t have permission to list books. Create an API token with full access in Storyteller.
+storyteller-problem-sync-not-allowed = Storyteller refused to sync your position. Check your account’s permissions on the server.
 storyteller-problem-sync-off = Storyteller position sync is off.
 storyteller-problem-not-secure = Couldn’t verify the server’s secure connection.
 storyteller-problem-redirected = The server redirected to another address. Check the server address, including https://.
