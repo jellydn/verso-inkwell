@@ -25,6 +25,20 @@ pub(super) fn wait_annotations_ready(session: &ReaderSession) -> AnnotationsSnap
     }
 }
 
+/// Drains the reader until it has read its last save. Until then it refuses
+/// edits (Notes holds them), and a test waiting on Notes drains nothing else.
+fn wait_saved(session: &ReaderSession) {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        let _ = session.drain().unwrap();
+        if !session.state.lock_unpoisoned().annotations.pending {
+            return;
+        }
+        assert!(Instant::now() < deadline, "timed out waiting for the save");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
 /// Waits for the Notes event answering `request` (its Entries, Edited or
 /// EditFailed).
 fn notes_answer(notes: &crate::notes::Notes, request: u64) -> crate::notes::NotesEvent {
@@ -693,6 +707,7 @@ fn a_notes_style_edit_repaints_the_open_page() {
 
     // The same edit through Notes: the open reader makes it, and the page is
     // rendered again in the new style and colour.
+    wait_saved(&session);
     let notes = shelf.app.notes().unwrap();
     let query = NotesQuery {
         scope: NotesScope::LibraryBook { id: book_id.clone() },
@@ -743,6 +758,7 @@ fn a_notes_style_edit_repaints_the_open_page() {
     assert!(take(&again).unwrap().rgba() == after.rgba());
 
     let snapshot = wait_annotations_ready(&session);
+    wait_saved(&session);
     let item = snapshot.items.iter().find(|i| i.id == edited).expect("the restyled entry");
     assert_eq!((item.style, item.color), (HighlightStyle::Strikethrough, HighlightColor::Green));
 
