@@ -352,7 +352,8 @@ Keep verification focused and fast:
 - **What CI checks.** Every pull request that changes more than docs runs the
   format check, `check-core-edges.sh`, Clippy, `cargo test`, the Gradle command in
   section 2, the launcher tests and the release script guard. It also runs
-  Clippy and the tests of the shared crates on macOS and Windows. It builds the
+  Clippy and the tests of the shared crates on Windows (this fork has no macOS
+  runner, so CI doesn't check macOS). It builds the
   Android APK only when the phone's Rust or native code, or a build file, changed.
   The Kindle and Kobo builds run after a merge, so build for the Kindle yourself
   when you change its code.
