@@ -39,7 +39,8 @@ use crate::platform::kobo_sleep::{Action, OnePress, Sleeper, Timeouts};
 
 /// Inkwell's idle sleep, until the setting arrives (`set_idle`).
 const IDLE: Duration = Duration::from_secs(15 * 60);
-/// Presses this soon after a resume are the one that woke the Kindle.
+/// Presses this soon after a resume or a wake are the one that woke the
+/// Kindle, or presses queued behind it.
 const AFTER_RESUME: Duration = Duration::from_secs(1);
 /// The home screen's Wi-Fi script: `wlan down` before a suspend, `wlan up`
 /// after it. Inkwell's does nothing on a PW3.
@@ -145,6 +146,11 @@ impl OwnSleep {
                     self.light_on();
                     log::info!("waking up");
                     queue.push_back(Event::Wake);
+                    // Presses queued while `wlan down` ran arrive together: a
+                    // second one would send Sleep after this Wake, and
+                    // `resume` clears the queue, so the machine would wait for
+                    // a sleep screen that never comes.
+                    self.ignore_keys_until = Some(now + AFTER_RESUME);
                     None
                 }
                 // The light goes off as soon as the sleep screen is up, as
