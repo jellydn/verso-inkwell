@@ -23,14 +23,14 @@ use super::{PageId, SettingsScreen};
 /// touches come back with it.
 pub(super) type RowId = &'static str;
 
-/// Rows that stay together: in landscape a section is never split between
-/// the two columns.
+/// Rows that stay together: a section is never split between a page's two
+/// columns.
 pub(super) struct Section {
     /// A section label above the rows.
     pub(super) label: Option<Cow<'static, str>>,
     pub(super) rows: Vec<Row>,
-    /// In landscape, the page's first section spans both columns, with the
-    /// others in two columns below: for a choice too long for one.
+    /// On a page in two columns, its first or last section spans both, above
+    /// or below the others: for a choice or a note too long for one.
     pub(super) wide: bool,
 }
 
@@ -58,6 +58,8 @@ pub(super) struct Row {
     /// the note keeps room for the tallest, so changing the row doesn't move
     /// the rows below it.
     pub(super) variants: Vec<String>,
+    /// The page drops the note where its rows don't fit the screen with it.
+    pub(super) spare_note: bool,
     pub(super) enabled: bool,
     /// Its name in search results where the label alone says too little
     /// ("Sleep screen shows" for Show).
@@ -110,6 +112,7 @@ impl Row {
             kind,
             note: None,
             variants: Vec::new(),
+            spare_note: false,
             enabled: true,
             search: None,
             keywords: Vec::new(),
@@ -151,6 +154,12 @@ impl Row {
     pub(super) fn note(mut self, note: impl Into<String>) -> Self {
         self.note = Some(note.into());
         self
+    }
+
+    /// A note the page can do without where it's too long for the screen.
+    pub(super) fn spare_note(mut self, note: impl Into<String>) -> Self {
+        self.spare_note = true;
+        self.note(note)
     }
 
     pub(super) fn variants(mut self, notes: impl IntoIterator<Item = impl Into<String>>) -> Self {
@@ -273,6 +282,11 @@ pub(super) trait Page {
     }
 
     fn sections(&self) -> Vec<Section>;
+
+    /// Two columns in portrait too, as every page has in landscape.
+    fn always_two_columns(&self) -> bool {
+        false
+    }
 
     /// `sections` as shown in `content` (for a paging page, its window's
     /// slice); the default is `sections`. Search uses `sections`, so it

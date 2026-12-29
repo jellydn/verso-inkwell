@@ -28,7 +28,7 @@ use super::model::{Face, Kind, Opt, Page, Row, RowEvent, RowId, Section, Window}
 pub(super) struct SettingsPage<P: Page> {
     top: TopBar,
     content: Rect,
-    /// Landscape: the sections in two columns.
+    /// The sections in two columns: in landscape, or as the page asks.
     two_columns: bool,
     store: Store,
     /// `Store::settings_saves` when last drawn.
@@ -94,7 +94,7 @@ impl<P: Page> SettingsPage<P> {
         Self {
             top,
             content: screen.split_top(t.top_bar).1.inset(t.margin),
-            two_columns: screen.w > screen.h,
+            two_columns: screen.w > screen.h || page.always_two_columns(),
             settings_seen: store.settings_saves(),
             store,
             page,
@@ -124,13 +124,21 @@ impl<P: Page> SettingsPage<P> {
 
     /// The page's rows as they are now, and where they go.
     fn layout(&self, t: &Theme, text: &mut TextRenderer) -> (Vec<Section>, PageLayout) {
-        let sections = self.page.shown(t, self.content, self.screen);
+        let mut sections = self.page.shown(t, self.content, self.screen);
         let rows_area = match self.paged(t) {
             Some((_, strip)) => Rect { h: (strip.y - self.content.y).max(0), ..self.content },
             None => self.content,
         };
         let page = &self.page;
         let mut custom = |id, w, text: &mut TextRenderer| page.custom_height(id, w, t, text);
+        // A spare note goes before the gaps between the rows shrink for it.
+        if sections.iter().flat_map(|s| &s.rows).any(|r| r.spare_note) {
+            let endless = Rect { h: i32::MAX / 2, ..rows_area };
+            let full = layout::page(t, text, &sections, endless, self.two_columns, &mut custom);
+            if full.rows.iter().any(|p| p.rect.bottom() > rows_area.bottom()) {
+                sections.iter_mut().flat_map(|s| &mut s.rows).filter(|r| r.spare_note).for_each(|r| r.note = None);
+            }
+        }
         let layout = layout::page(t, text, &sections, rows_area, self.two_columns, &mut custom);
         (sections, layout)
     }
@@ -807,6 +815,12 @@ pub(super) mod tests {
                 Some(Widget::Link(link)) => link.row_rect(0),
                 None => self.placed.iter().find(|(row, _)| *row == id).map(|(_, p)| p.control).unwrap(),
             }
+        }
+
+        /// Whether row `id` shows its note on this screen.
+        pub(in crate::screens::settings) fn shows_note(&self, t: &Theme, id: RowId) -> bool {
+            let (sections, _) = self.layout(t, &mut TextRenderer::new());
+            sections.iter().flat_map(|s| &s.rows).any(|r| r.id == id && r.note.is_some())
         }
 
         /// The rows shown now, by id.
