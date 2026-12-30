@@ -25,11 +25,17 @@
 //! on a PW4 (#17), so the driver is cycled every retry instead. `up`
 //! returns at once and finishes in the background. A `down` that fails
 //! skips the suspend, as Inkwell's own sleep does, and the sleep machine
-//! tries again. A `down` that works settles once more before the suspend,
-//! so a press made while it ran (up to seconds) wakes the book instead of
-//! being lost.
+//! tries again. `down` takes up to seconds, so it runs on its own thread
+//! (`WlanDown`) while the main loop keeps reading the power button: a press
+//! then wakes at once, and the suspend waits, a settle at a time, until
+//! `down` is done. A wake or an exit before that has the thread run `up`
+//! after its `down`, so two `wlan` calls never overlap (it takes a lock):
+//! the wake runs no `up` of its own, and the next suspend and the exit wait
+//! for the thread's, which a failure retries as any other.
 
 use std::collections::VecDeque;
+use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use crate::platform::Event;
@@ -43,6 +49,7 @@ const IDLE: Duration = Duration::from_secs(15 * 60);
 const AFTER_RESUME: Duration = Duration::from_secs(1);
 /// The home screen's Wi-Fi script: `wlan down` before a suspend, `wlan up`
 /// after it. Inkwell's does nothing on a PW3.
+#[cfg(not(test))]
 const WLAN: &str = "/usr/local/bin/wlan";
 
 pub struct OwnSleep {
@@ -60,6 +67,8 @@ pub struct OwnSleep {
     wifi_down: bool,
     /// A `wlan up` failed: tried again at the wake and when Verso exits.
     wifi_up_failed: bool,
+    /// `wlan down` running before a suspend.
+    wlan_down: Option<WlanDown>,
 }
 
 impl OwnSleep {
@@ -74,6 +83,7 @@ impl OwnSleep {
             ignore_keys_until: None,
             wifi_down: false,
             wifi_up_failed: false,
+            wlan_down: None,
         }
     }
 
@@ -143,7 +153,9 @@ impl OwnSleep {
                     None
                 }
                 Action::Wake => {
-                    self.wifi_up();
+                    if !self.stop_wlan_down() {
+                        self.wifi_up();
+                    }
                     self.light_on();
                     log::info!("waking up");
                     queue.push_back(Event::Wake);
@@ -164,21 +176,36 @@ impl OwnSleep {
                     self.sleeper.prepared(true, now);
                     None
                 }
-                Action::Suspend if !self.wifi_down => {
-                    if wlan("down") {
-                        // `wlan down` takes up to seconds, with no key read: a
-                        // press then would wait past the suspend and fall in
-                        // AFTER_RESUME, so the wake takes two. Settle once more,
-                        // reading keys, and suspend after that.
-                        self.wifi_down = true;
-                        self.sleeper.prepared(true, Instant::now());
-                        None
+                // A wake cut the last `down` short: its `up` comes first.
+                Action::Suspend if self.wlan_down.as_ref().is_some_and(|d| d.stopped) => {
+                    if self.reap_wlan_down(false) {
+                        Some(Action::Suspend)
                     } else {
-                        log::info!("suspend skipped: Wi-Fi did not go down");
-                        wlan("up"); // whatever part of it stopped
-                        self.sleeper.suspended(Err(()), Instant::now())
+                        self.sleeper.prepared(true, now);
+                        None
                     }
                 }
+                Action::Suspend if !self.wifi_down => match self.wlan_down.as_ref().map(WlanDown::result) {
+                    // Started, or still running: settle again, reading keys.
+                    None | Some(None) => {
+                        self.wlan_down.get_or_insert_with(WlanDown::start);
+                        self.sleeper.prepared(true, now);
+                        None
+                    }
+                    Some(Some(ok)) => {
+                        if let Some(down) = self.wlan_down.take() {
+                            down.join();
+                        }
+                        if ok {
+                            self.wifi_down = true;
+                            Some(Action::Suspend)
+                        } else {
+                            log::info!("suspend skipped: Wi-Fi did not go down");
+                            wlan("up"); // whatever part of it stopped
+                            self.sleeper.suspended(Err(()), now)
+                        }
+                    }
+                },
                 Action::Suspend => {
                     log::info!("suspending");
                     // SAFETY: sync(2) takes no arguments and can't fail.
@@ -221,6 +248,34 @@ impl OwnSleep {
         self.presses = OnePress::default();
     }
 
+    /// Stops a `wlan down` at a wake or an exit. One that ended left Wi-Fi
+    /// down (or partly), for `wifi_up` to undo. A running one has its thread
+    /// run `up` after it, and stays here until `reap_wlan_down` takes that
+    /// result: true while that thread owns Wi-Fi.
+    fn stop_wlan_down(&mut self) -> bool {
+        let Some(mut down) = self.wlan_down.take() else { return false };
+        if down.stop() {
+            down.join();
+            self.wifi_down = true;
+            return false;
+        }
+        self.wlan_down = Some(down);
+        !self.reap_wlan_down(false)
+    }
+
+    /// Takes a stopped thread once it ended, or with `wait` after waiting
+    /// for it. Its `up` stands in for every earlier one, so a failure there
+    /// is retried as `wifi_up`'s are. True when it took one.
+    fn reap_wlan_down(&mut self, wait: bool) -> bool {
+        let Some(down) = self.wlan_down.take_if(|d| d.stopped && (wait || d.thread.is_finished())) else {
+            return false;
+        };
+        if let Some(up) = down.join() {
+            self.wifi_up_failed = !up;
+        }
+        true
+    }
+
     /// `wifi_down` clears even when `up` fails, so the next suspend takes
     /// Wi-Fi down again before the driver could be suspended loaded.
     fn wifi_up(&mut self) {
@@ -253,12 +308,84 @@ impl OwnSleep {
 impl Drop for OwnSleep {
     /// Verso exiting from the sleep screen leaves Wi-Fi as it found it.
     fn drop(&mut self) {
+        // Waits for a running `down` and its `up`, which the exit would end.
+        if self.stop_wlan_down() {
+            self.reap_wlan_down(true);
+        }
         self.wifi_up();
     }
 }
 
+/// `wlan down` on its own thread. `stop` before it ends has the thread run
+/// `up` right after, so the two never overlap.
+struct WlanDown {
+    state: Arc<Mutex<DownState>>,
+    thread: JoinHandle<()>,
+    /// `stop` ran; kept here too, so checking it never waits on the lock.
+    stopped: bool,
+}
+
+#[derive(Default)]
+struct DownState {
+    /// Whether `down` worked, once it ended.
+    done: Option<bool>,
+    stopped: bool,
+    /// Whether the thread's own `up` worked, after a `stop`.
+    up: Option<bool>,
+}
+
+impl WlanDown {
+    fn start() -> Self {
+        let state = Arc::new(Mutex::new(DownState::default()));
+        let shared = Arc::clone(&state);
+        let thread = std::thread::Builder::new()
+            .name("verso-wlan-down".into())
+            .spawn(move || {
+                let ok = wlan("down");
+                let lock = || shared.lock().unwrap_or_else(|e| e.into_inner());
+                {
+                    let mut s = lock();
+                    if !s.stopped {
+                        s.done = Some(ok);
+                        return;
+                    }
+                }
+                // Unlocked, so `stop` and `result` never wait for the `up`.
+                log::info!("wlan down ended after the wake; Wi-Fi comes back");
+                let up = wlan("up");
+                lock().up = Some(up);
+            })
+            .expect("spawning verso-wlan-down");
+        Self { state, thread, stopped: false }
+    }
+
+    /// `Some(worked)` once `down` ended.
+    fn result(&self) -> Option<bool> {
+        self.state.lock().unwrap_or_else(|e| e.into_inner()).done
+    }
+
+    /// True when `down` already ended, so Wi-Fi needs an `up` from the
+    /// caller; false when the thread runs it.
+    fn stop(&mut self) -> bool {
+        self.stopped = true;
+        let mut s = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        s.stopped = true;
+        s.done.is_some()
+    }
+
+    /// Waits for the thread; then, after a `stop`, whether its `up` worked.
+    fn join(self) -> Option<bool> {
+        let _ = self.thread.join();
+        self.state.lock().unwrap_or_else(|e| e.into_inner()).up
+    }
+}
+
+#[cfg(test)]
+use tests::fake_wlan as wlan;
+
 /// Runs the home screen's `wlan` with `arg`. True when it worked, or when
 /// there is no such script, so a host without one suspends as before.
+#[cfg(not(test))]
 fn wlan(arg: &str) -> bool {
     if !std::path::Path::new(WLAN).exists() {
         return true;
@@ -285,6 +412,45 @@ fn wlan(arg: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::platform::kobo_sleep::SETTLE;
+    use std::sync::Condvar;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    static CALLS: Mutex<Vec<String>> = Mutex::new(Vec::new());
+    /// While true, `down` blocks: it is still running.
+    static HOLD_DOWN: (Mutex<bool>, Condvar) = (Mutex::new(false), Condvar::new());
+    static UP_WORKS: AtomicBool = AtomicBool::new(true);
+
+    /// `wlan` for the tests: records each call once it ends.
+    pub(super) fn fake_wlan(arg: &str) -> bool {
+        if arg == "down" {
+            let (held, ended) = &HOLD_DOWN;
+            let _released = ended.wait_while(held.lock().unwrap(), |held| *held).unwrap();
+        }
+        CALLS.lock().unwrap().push(arg.to_owned());
+        arg != "up" || UP_WORKS.load(Ordering::SeqCst)
+    }
+
+    fn hold_down(held: bool) {
+        *HOLD_DOWN.0.lock().unwrap() = held;
+        HOLD_DOWN.1.notify_all();
+    }
+
+    fn calls() -> Vec<String> {
+        CALLS.lock().unwrap().clone()
+    }
+
+    /// From awake, a press and the sleep screen, to the first suspend
+    /// attempt after the settle; returns the time after it.
+    fn to_suspend(own: &mut OwnSleep, queue: &mut VecDeque<Event>, now: Instant) -> Instant {
+        press(own, queue, now);
+        assert_eq!(queue.drain(..).collect::<Vec<_>>(), [Event::Sleep]);
+        own.sleep_screen_shown();
+        own.run(now, queue);
+        let later = now + SETTLE + Duration::from_millis(10);
+        own.run(later, queue);
+        later
+    }
 
     /// The PW4 reports each press on both devices.
     fn press(own: &mut OwnSleep, queue: &mut VecDeque<Event>, now: Instant) {
@@ -310,5 +476,58 @@ mod tests {
             own.power(device, down, later, &mut queue);
         }
         assert_eq!(queue.drain(..).collect::<Vec<_>>(), [Event::Sleep]);
+    }
+
+    /// The only test that reaches `wlan`, so it owns the fake's state.
+    #[test]
+    fn a_wake_during_wlan_down_leaves_its_up_to_the_thread_that_the_next_sleep_and_exit_wait_for() {
+        let start = Instant::now();
+        let mut own = OwnSleep::new(None, start);
+        // Dropped before `own`: a failed assert must not leave its `Drop`
+        // waiting for a held `down`.
+        struct Release;
+        impl Drop for Release {
+            fn drop(&mut self) {
+                hold_down(false);
+            }
+        }
+        let _release = Release;
+        let mut queue = VecDeque::new();
+        let after_wake = AFTER_RESUME + Duration::from_millis(10);
+        UP_WORKS.store(false, Ordering::SeqCst);
+        hold_down(true);
+        let t = to_suspend(&mut own, &mut queue, start);
+        // A press while `down` runs wakes at once.
+        press(&mut own, &mut queue, t);
+        assert_eq!(queue.drain(..).collect::<Vec<_>>(), [Event::Wake]);
+
+        // Asleep again before the thread's `up`: no second `down` yet.
+        let t = to_suspend(&mut own, &mut queue, t + after_wake);
+        assert!(own.wlan_down.as_ref().is_some_and(|d| d.stopped));
+        hold_down(false);
+        while own.wlan_down.as_ref().is_some_and(|d| !d.thread.is_finished()) {
+            std::thread::yield_now();
+        }
+        assert_eq!(calls(), ["down", "up"]);
+        // The next settle takes that failed `up` as a retry still due, and
+        // starts the next `down`.
+        hold_down(true);
+        let t = t + SETTLE + Duration::from_millis(10);
+        own.run(t, &mut queue);
+        assert!(own.wifi_up_failed);
+        assert!(own.wlan_down.as_ref().is_some_and(|d| !d.stopped));
+        // A wake during it leaves that retry to the thread too.
+        press(&mut own, &mut queue, t);
+        assert_eq!(queue.drain(..).collect::<Vec<_>>(), [Event::Wake]);
+        assert_eq!(calls(), ["down", "up"]);
+
+        // The exit waits for that `down` and its `up`.
+        UP_WORKS.store(true, Ordering::SeqCst);
+        std::thread::spawn(|| {
+            std::thread::sleep(Duration::from_millis(50));
+            hold_down(false);
+        });
+        drop(own);
+        assert_eq!(calls(), ["down", "up", "down", "up"]);
     }
 }
