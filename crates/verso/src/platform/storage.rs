@@ -161,9 +161,19 @@ const KINDLE_APP_FOLDERS: [&str; 12] = [
     "kmc",
 ];
 
+/// The Kindle's own fonts. A home screen with its own root, such as Inkwell,
+/// leaves them only in the stock root, which PID 1's root still shows.
+#[cfg(feature = "kindle")]
+fn kindle_system_fonts() -> PathBuf {
+    const STOCK: &str = "/usr/java/lib/fonts";
+    let through_init = Path::new("/proc/1/root").join(&STOCK[1..]);
+    if Path::new(STOCK).is_dir() || !through_init.is_dir() { STOCK.into() } else { through_init }
+}
+
 #[cfg(feature = "kindle")]
 fn device() -> DevicePaths {
     let us = Path::new("/mnt/us");
+    let system_fonts = kindle_system_fonts();
     DevicePaths {
         storage: Some(us.into()),
         storage_alias: Some("/mnt/base-us".into()),
@@ -177,10 +187,10 @@ fn device() -> DevicePaths {
         dictionary_downloads: us.join("verso/dictionaries"),
         engine_data: us.join("verso/data/cre"),
         cache: us.join("verso/cache"),
-        font_dirs: vec![us.join("verso/fonts"), "/usr/java/lib/fonts".into(), us.join("fonts")],
+        font_dirs: vec![us.join("verso/fonts"), system_fonts.clone(), us.join("fonts")],
         font_packs: Some(us.join("verso/fonts")),
         user_font_folders: Some(us.join("fonts")),
-        system_fonts: Some("/usr/java/lib/fonts".into()),
+        system_fonts: Some(system_fonts),
         script_fonts: Some(us.join("verso/fonts/scripts")),
         koreader: Some(us.join("koreader")),
         store_books: None,
