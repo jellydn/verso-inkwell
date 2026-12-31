@@ -2151,12 +2151,13 @@ static lString32 versoFromWide( const wchar_t * s )
     ),
     // The size limit for a book's font depends on the device: the whole file
     // stays in memory while the book is open, so it is 25 MB unless the app
-    // raises it (`verso_cre_set_large_document_fonts`).
+    // raises it (`verso_cre_set_large_document_fonts`). C linkage to match
+    // the shim's declaration: MSVC mangles C++ variable names.
     (
         "crengine/src/lvfntman.cpp",
         "#include \"../include/lvfntman.h\"\n",
         "#include \"../include/lvfntman.h\"\n\
-         lUInt32 versoDocumentFontMaxBytes = 25000000; // Verso: see verso_cre_set_large_document_fonts\n",
+         extern \"C\" lUInt32 versoDocumentFontMaxBytes = 25000000; // Verso: see verso_cre_set_large_document_fonts\n",
     ),
     ("crengine/src/lvfntman.cpp", "        if (size > 25000000) {", "        if (size > versoDocumentFontMaxBytes) {"),
 ];
