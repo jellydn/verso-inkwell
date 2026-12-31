@@ -293,6 +293,15 @@ fn field_kib(text: &str, key: &str) -> Option<u64> {
         .and_then(|rest| rest.split_whitespace().next()?.parse().ok())
 }
 
+/// The device's `MemTotal` in KiB, read once; `None` where `/proc/meminfo`
+/// can't be read (macOS).
+pub fn total_memory_kib() -> Option<u64> {
+    static TOTAL: std::sync::LazyLock<Option<u64>> = std::sync::LazyLock::new(|| {
+        field_kib(&std::fs::read_to_string("/proc/meminfo").unwrap_or_default(), "MemTotal")
+    });
+    *TOTAL
+}
+
 /// `MemTotal` and what a new allocation could use. Without `MemAvailable`
 /// (pre-3.14 kernels) this falls back to `MemFree + Buffers + Cached - Shmem`
 /// and marks the result estimated. `Cached` counts tmpfs, which `Shmem`

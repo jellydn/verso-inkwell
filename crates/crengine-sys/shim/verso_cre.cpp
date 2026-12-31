@@ -2579,6 +2579,13 @@ void verso_cre_set_storage_factor(float factor) {
     setStorageMaxUncompressedSizeFactor(factor);
 }
 
+// Defined by a CRENGINE_FIXES patch in lvfntman.cpp.
+extern lUInt32 versoDocumentFontMaxBytes;
+
+void verso_cre_set_large_document_fonts(int on) {
+    versoDocumentFontMaxBytes = on ? 64000000 : 25000000;
+}
+
 int verso_cre_page_count(VersoCreDoc *doc) {
     GUARD(0, { return doc->view->getPageCount(); })
 }

@@ -282,6 +282,10 @@ int verso_cre_laid_out(VersoCreDoc *doc);
 /* Scales crengine's in-memory storage limits for documents opened after the
  * call (1 by default). For tests. */
 void verso_cre_set_storage_factor(float factor);
+/* Raises the size limit for a book's own fonts from 25 MB to 64 MB when `on`
+ * is non-zero, for documents loaded after the call. The whole font stays in
+ * memory while its book is open. */
+void verso_cre_set_large_document_fonts(int on);
 
 int verso_cre_page_count(VersoCreDoc *doc);
 /* 0-based. */
