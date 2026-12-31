@@ -490,6 +490,7 @@ impl CreEngine {
             );
             sys::verso_cre_set_hinting(raw, hinting_mode(self.hinting.get()));
             sys::verso_cre_set_hanging_punctuation(raw, layout.hanging_punctuation as c_int);
+            sys::verso_cre_set_large_document_fonts(layout.large_book_fonts as c_int);
             sys::verso_cre_set_font_face(raw, face.as_ptr());
             sys::verso_cre_set_font_size(raw, layout.font_size as c_int);
             sys::verso_cre_set_margins(raw, l, t, r, b);

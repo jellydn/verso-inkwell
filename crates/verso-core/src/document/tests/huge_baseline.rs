@@ -63,6 +63,7 @@ fn huge_baseline() {
         shaping: TextShaping::Light,
         rtl: false,
         hanging_punctuation: true,
+        large_book_fonts: false,
     };
     let t = Typography::default();
     let pl = PageLayout::default();

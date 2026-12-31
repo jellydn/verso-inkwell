@@ -2149,6 +2149,16 @@ static lString32 versoFromWide( const wchar_t * s )
          if (_refusedDocumentFonts[i].startsWith(refusedPrefix))\n                \
          _refusedDocumentFonts.erase(i, 1);\n",
     ),
+    // The size limit for a book's font depends on the device: the whole file
+    // stays in memory while the book is open, so it is 25 MB unless the app
+    // raises it (`verso_cre_set_large_document_fonts`).
+    (
+        "crengine/src/lvfntman.cpp",
+        "#include \"../include/lvfntman.h\"\n",
+        "#include \"../include/lvfntman.h\"\n\
+         lUInt32 versoDocumentFontMaxBytes = 25000000; // Verso: see verso_cre_set_large_document_fonts\n",
+    ),
+    ("crengine/src/lvfntman.cpp", "        if (size > 25000000) {", "        if (size > versoDocumentFontMaxBytes) {"),
 ];
 
 /// crengine's own source list (CRE_SRCS in its CMakeLists.txt).

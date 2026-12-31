@@ -367,6 +367,7 @@ fn opens_draws_and_relays_out_a_book() {
         shaping: TextShaping::Full,
         rtl: false,
         hanging_punctuation: true,
+        large_book_fonts: false,
     };
     #[cfg(feature = "audio")]
     {

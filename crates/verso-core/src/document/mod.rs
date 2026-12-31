@@ -134,6 +134,11 @@ pub struct Layout {
     /// Punctuation hangs into the margin. Settings → Advanced; doesn't move
     /// page breaks, so it isn't part of the pre-layout key.
     pub hanging_punctuation: bool,
+    /// A book's own fonts up to 64 MB load, not only up to 25 MB. Set by
+    /// the device's memory; the font changes page breaks, so it is in the
+    /// pre-layout key.
+    #[serde(default)]
+    pub large_book_fonts: bool,
 }
 
 /// Whether a book reads right-to-left: its declared page progression

@@ -13,6 +13,14 @@ pub(super) fn prelayout_allowed(mode: PrelayoutMode, battery: Option<Battery>) -
     }
 }
 
+/// A book's own fonts up to 64 MB load on devices with 400 MB or more
+/// (512 MB Kindles report about 485,000 KiB); 256 MB ones keep crengine's
+/// 25 MB limit, since the whole font stays in memory while the book is open.
+/// By total memory, not what is free, so the pre-layout key stays the same.
+fn large_book_fonts(memory_kib: Option<u64>) -> bool {
+    memory_kib.is_some_and(|kib| kib >= 400 * 1024)
+}
+
 impl Books {
     fn listed_books(&self) -> impl Iterator<Item = &Book> {
         self.shown_books().chain(self.home.books.iter().map(|e| &e.book))
@@ -346,6 +354,7 @@ impl Books {
             // Per book, set at open and in pre-layout candidates.
             rtl: false,
             hanging_punctuation: settings.hanging_punctuation,
+            large_book_fonts: large_book_fonts(crate::platform::sysinfo::total_memory_kib()),
         };
         (layout, settings.typography.clone(), settings.page_layout_for(group))
     }

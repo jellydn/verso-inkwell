@@ -729,6 +729,7 @@ impl Session {
                 shaping: self.language.shaping(TextShaping::default()),
                 rtl: self.book_rtl(),
                 hanging_punctuation: true,
+                large_book_fonts: false,
             },
             typography,
             page,

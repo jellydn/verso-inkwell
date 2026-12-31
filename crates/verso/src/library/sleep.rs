@@ -40,7 +40,7 @@ use image::{
 use sha2::{Digest, Sha256};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, LazyLock};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use verso_core::geom::Rect;
 use verso_core::gfx::{ColorMode, luma};
@@ -70,12 +70,7 @@ fn max_pixels(memory_kib: Option<u64>) -> u64 {
 }
 
 fn device_max_pixels() -> u64 {
-    static MAX: LazyLock<u64> = LazyLock::new(|| {
-        let meminfo = std::fs::read_to_string("/proc/meminfo").unwrap_or_default();
-        let total = meminfo.lines().find_map(|l| l.strip_prefix("MemTotal:"));
-        max_pixels(total.and_then(|t| t.split_whitespace().next()?.parse().ok()))
-    });
-    *MAX
+    max_pixels(crate::platform::sysinfo::total_memory_kib())
 }
 /// How often a pass publishes the pictures ready so far: each publish clones
 /// the whole list, so once per picture would be quadratic in a big folder.

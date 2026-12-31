@@ -817,6 +817,9 @@ one for each kind of book.
       Kindle's other fonts are left out of the list. To use one of them anyway,
       copy its file into `/mnt/us/fonts/`.
       **Publisher font** appears when the book has its own fonts.
+      Verso skips a book font larger than 25 MB, or larger than 64 MB on
+      Kindles with 512 MB of memory or more, and shows that text in another
+      font. Full Chinese and Japanese fonts are often that large.
     - **Size:** 6 to 48 pt. Above 24 pt, each tap changes the size by 2 pt.
     - **Weight:** 300 to 700, where 400 is regular. A font that doesn't have
       the chosen weight is drawn thicker or thinner.

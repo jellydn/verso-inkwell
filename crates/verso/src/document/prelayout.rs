@@ -759,6 +759,7 @@ mod tests {
                 shaping: TextShaping::Light,
                 rtl: false,
                 hanging_punctuation: true,
+                large_book_fonts: false,
             },
             typography: Typography::default(),
             page: PageLayout::default(),

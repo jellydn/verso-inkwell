@@ -107,6 +107,9 @@ pub fn key(
     if !t.book_line_spacing {
         text.push_str("|no-book-line-spacing");
     }
+    if layout.large_book_fonts {
+        text.push_str("|large-book-fonts");
+    }
     let mut hash = 0xcbf29ce484222325u64;
     for byte in text.bytes() {
         hash = (hash ^ byte as u64).wrapping_mul(0x100000001b3);
@@ -164,6 +167,7 @@ mod tests {
             shaping: TextShaping::Light,
             rtl: false,
             hanging_punctuation: true,
+            large_book_fonts: false,
         };
         let (t, p) = (Typography::default(), PageLayout::default());
         let k = key(&layout, &t, &p, 300, 7, "en");
@@ -190,6 +194,7 @@ mod tests {
         assert_eq!(k, key(&Layout { hanging_punctuation: false, ..layout.clone() }, &t, &p, 300, 7, "en"));
         assert_ne!(k, key(&Layout { width: 1696, height: 1272, ..layout.clone() }, &t, &p, 300, 7, "en"));
         assert_ne!(k, key(&Layout { shaping: TextShaping::Full, ..layout.clone() }, &t, &p, 300, 7, "en"));
+        assert_ne!(k, key(&Layout { large_book_fonts: true, ..layout.clone() }, &t, &p, 300, 7, "en"));
         let to_footer = PageLayout { text_to_footer: true, ..p.clone() };
         assert_ne!(k, key(&layout, &t, &to_footer, 300, 7, "en"));
         // Only the effective two-page decision enters the key: in
