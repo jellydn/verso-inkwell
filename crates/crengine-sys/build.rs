@@ -2160,6 +2160,22 @@ static lString32 versoFromWide( const wchar_t * s )
          extern \"C\" lUInt32 versoDocumentFontMaxBytes = 25000000; // Verso: see verso_cre_set_large_document_fonts\n",
     ),
     ("crengine/src/lvfntman.cpp", "        if (size > 25000000) {", "        if (size > versoDocumentFontMaxBytes) {"),
+    // A cached book keeps only the fonts that registered, so after the limit
+    // rises its cache would still match and keep the fallback font. The limit
+    // joins the cache key, only when raised, so other devices keep theirs.
+    (
+        "crengine/src/lvtinydom.cpp",
+        "    hash = hash * 31 + fontMan->GetFontListHash(documentId);\n",
+        "    hash = hash * 31 + fontMan->GetFontListHash(documentId);\n    \
+         if (versoDocumentFontMaxBytes != 25000000)\n        \
+         hash = hash * 31 + versoDocumentFontMaxBytes;\n",
+    ),
+    (
+        "crengine/src/lvtinydom.cpp",
+        "lUInt32 calcGlobalSettingsHash(int documentId, bool already_rendered)\n{\n",
+        "extern \"C\" lUInt32 versoDocumentFontMaxBytes; // Verso: defined in lvfntman.cpp\n\
+         lUInt32 calcGlobalSettingsHash(int documentId, bool already_rendered)\n{\n",
+    ),
 ];
 
 /// crengine's own source list (CRE_SRCS in its CMakeLists.txt).
