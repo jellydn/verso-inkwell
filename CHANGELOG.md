@@ -35,7 +35,7 @@ Upstream Verso 0.7.1 (Android 1.1.1), ShaderCompilation/Verso@20801c24, 8 commit
 - **The Kindle's own fonts under Inkwell** ([#29](https://github.com/jellydn/verso-inkwell/pull/29), `platform/storage.rs`). Inkwell's Alpine root has no `/usr/java/lib/fonts`, so Verso now reads `/proc/1/root/usr/java/lib/fonts` when that path is missing. Japanese books get TBMincho and TBGothic: 153 fonts register, not 66. The stock UI is not changed.
 
 ### Fixed
-- **`wlan down` runs on its own thread** ([#26](https://github.com/jellydn/verso-inkwell/pull/26), `own_sleep.rs`). A power press while Wi-Fi goes down (up to about 6 s on a PW4) now wakes the book at once. Two `wlan` calls never overlap, and exit waits for the thread, so Wi-Fi is not left down. Refs #17.
+- **`wlan down` runs on its own thread** ([#26](https://github.com/jellydn/verso-inkwell/pull/26), `own_sleep.rs`). A power press while Wi-Fi goes down (up to about 6 s on a PW4) now wakes the book at once. Two `wlan` calls never overlap. On exit, Verso waits for the thread and then tries `wlan up`, which can still fail. Refs #17.
 
 ## [2026-12-29] - Syncs with upstream 0.6.x and 0.7.0, Kindle sleep fixes
 
@@ -72,7 +72,7 @@ Upstream Verso 0.6.8 (Android 1.0.0), ShaderCompilation/Verso@549b5542 ("CI: rem
 ### Fixed
 - **MOBI synopsis markup and Sleep after** ([#5](https://github.com/jellydn/verso-inkwell/pull/5)). A MOBI description keeps its paragraphs and entities, and a saved Sleep after value is checked when settings load.
 - **Android reader opening race** ([#6](https://github.com/jellydn/verso-inkwell/pull/6), fixes #4, ShaderCompilation/Verso#156). A new reader opens only after the one it replaced is abandoned.
-- **Finish dates** ([#9](https://github.com/jellydn/verso-inkwell/pull/9), ShaderCompilation/Verso#157). A finish is recorded under the book lock, so two quick finishes keep both dates.
+- **Finish dates** ([#9](https://github.com/jellydn/verso-inkwell/pull/9), ShaderCompilation/Verso#157). A finish and its date are recorded under the book lock, and statistics seeding takes that lock. A finish made during the first library scan no longer gets its date twice.
 - **Position writer recovery and library index** ([#13](https://github.com/jellydn/verso-inkwell/pull/13), ShaderCompilation/Verso#167 and #168). A flush reports a failed save recovery, and the library index is current after a drain.
 - Test flakes: the catalog Open-after-download test ([#11](https://github.com/jellydn/verso-inkwell/pull/11), fixes #10, ShaderCompilation/Verso#159) and a Storyteller test that read the status too early (#9).
 
