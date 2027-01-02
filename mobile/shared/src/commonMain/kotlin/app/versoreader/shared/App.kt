@@ -172,6 +172,8 @@ fun App(
     audioPlayer: AudioPlayer,
     sleepTimer: SleepTimer,
     mode: InterfaceMode? = null,
+    /** Hears the light or dark setting, or [mode] in its place: at the start and when it changes. */
+    onMode: (InterfaceMode) -> Unit = {},
     /** The phone's own choice; [onReducedMotion] hears what it comes to with the Animations setting. */
     reducedMotion: Boolean = false,
     onReducedMotion: (Boolean) -> Unit = {},
@@ -214,6 +216,7 @@ fun App(
         AppearanceMode.Dark -> InterfaceMode.Dark
         AppearanceMode.Black -> InterfaceMode.Black
     }
+    LaunchedEffect(resolvedMode) { onMode(resolvedMode) }
     val dark = when (resolvedMode) {
         InterfaceMode.System -> isSystemInDarkTheme()
         InterfaceMode.Light -> false
@@ -1271,6 +1274,8 @@ private fun rememberNotesActions(
             onOpenBook = { book -> notesViewModel.openScoped(NotesScope.Book(book.key), book) },
             onJump = openNote,
             capNote = notesViewModel::capNote,
+            onEditNote = notesViewModel::editNote,
+            onCloseNote = notesViewModel::closeNote,
             onSetNote = notesViewModel::setNote,
             onSetStyle = notesViewModel::setStyle,
             onRemove = notesViewModel::remove,
@@ -1338,6 +1343,11 @@ internal fun AppNoticeEffects(
     val currentReaderVisible by rememberUpdatedState(readerVisible)
     val currentPlayerVisible by rememberUpdatedState(playerVisible)
     val currentTab by rememberUpdatedState(tab)
+    // These notices are about the tabs, and sit where the tab bar is: one still up doesn't follow into a book.
+    val bookOpen = readerVisible || playerVisible
+    LaunchedEffect(bookOpen) {
+        if (bookOpen) actionSnackbar.currentSnackbarData?.dismiss()
+    }
     LaunchedEffect(actionNotice?.id) {
         val notice = actionNotice ?: return@LaunchedEffect
         val message = when {

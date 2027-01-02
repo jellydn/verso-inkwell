@@ -141,6 +141,7 @@ pub(super) fn preview_protocol_checks(engine: CreEngine, paths: Paths, layout: &
             colors: None,
             position,
             preferred_position,
+            position_layout: None,
             progress: 0,
             pdf: None,
             drm_verified: None,
@@ -313,6 +314,7 @@ pub(super) fn preview_protocol_checks(engine: CreEngine, paths: Paths, layout: &
         colors: None,
         position: anchor.clone(),
         preferred_position: None,
+        position_layout: None,
         progress: 0,
         pdf: None,
         drm_verified: None,
@@ -473,8 +475,8 @@ pub(super) fn preview_protocol_checks(engine: CreEngine, paths: Paths, layout: &
         page: bare,
         // The top of the right column in both.
         position: pdf::position(0, named.len() / 2),
-        position_layout: Some(bars),
-        pdf: Some(columns),
+        position_layout: Some(pdf::PartsLayout { screen, page: bars.clone() }),
+        pdf: Some(columns.clone()),
         preview: false,
         shaping: None,
         language: None,
@@ -484,6 +486,29 @@ pub(super) fn preview_protocol_checks(engine: CreEngine, paths: Paths, layout: &
     assert!(matches!(replies.first(), Some(Reply::Opened { toc, .. }) if std::sync::Arc::ptr_eq(toc, &first)));
     let ((.., relaid), shown) = full(replies);
     assert_eq!((relaid, shown.part), (contents, cut.len() / 2));
+    // So does opening it again with the screen turned.
+    let turned = (screen.1, screen.0);
+    let cut = pdf::PdfDocument::open(&pdf, turned, 300, &bars, Some(columns.clone()), 0).unwrap().parts(0).unwrap();
+    assert!(cut.len() > named.len(), "{} parts, then {}", named.len(), cut.len());
+    worker.send(Command::Open {
+        readaloud: Default::default(),
+        storyteller: false,
+        generation: 20,
+        path: pdf.clone(),
+        language: String::new(),
+        layout: Layout { width: turned.0, height: turned.1, ..layout.clone() },
+        typography: base.clone(),
+        page: bars.clone(),
+        colors: None,
+        position: pdf::position(0, named.len() / 2),
+        preferred_position: Some(pdf::position(0, named.len() / 2)),
+        position_layout: Some(pdf::PartsLayout { screen, page: bars }),
+        progress: 0,
+        pdf: Some(columns),
+        drm_verified: None,
+    });
+    let (_, shown) = full(until(&is_page));
+    assert_eq!(shown.part, cut.len() / 2);
 
     // Hinting draws the page again in the same layout, and holds for the next
     // book (the engine's mode outlives a view; crengine-sys tests that a new
@@ -529,6 +554,7 @@ pub(super) fn preview_protocol_checks(engine: CreEngine, paths: Paths, layout: &
                 colors: None,
                 position: Position::default(),
                 preferred_position: None,
+                position_layout: None,
                 progress: 0,
                 pdf: None,
                 drm_verified: None,
@@ -871,4 +897,27 @@ pub(super) fn two_page_gutter_checks(engine: &CreEngine, layout: &Layout) {
             "{sides} mm side margins ({side} px): crengine's gutter"
         );
     }
+}
+
+/// Hyphenation on wins over a book's `hyphens: none` in its text, but not in
+/// its headings; off, the book's `none` stands.
+pub(super) fn hyphenation_override_checks(engine: &CreEngine, layout: &Layout) {
+    let path = std::env::temp_dir().join(format!("verso-hyphens-cre-{}.epub", std::process::id()));
+    let (heading, text) = ("a considerable international understanding ".repeat(6), "extraordinary ".repeat(40));
+    write_sections_epub(&path, &[format!(r#"<div style="hyphens: none"><h2>{heading}</h2><p>{text}</p></div>"#)]);
+    let narrow = Layout { width: 400, margins: [20; 4], ..layout.clone() };
+    // Small enough that no word is wider than a line, which would split it anyway.
+    let hyphens = |hyphenate| Typography { size_pt: 8.0, hyphenate, ..Typography::default() };
+    let mut doc = engine.open(&path, &narrow, Some((&hyphens(true), &PageLayout::default()))).unwrap();
+    let split = |d: &mut CreDocument, q: &str| {
+        let (hits, _) = search_all(d, q, std::time::Duration::from_secs(1));
+        assert!(!hits.is_empty(), "missing {q:?}");
+        hits.iter().any(|h| d.select(h.page, &SelectionQuery::Range(h.range.clone())).unwrap().unwrap().rects.len() > 1)
+    };
+    assert!(split(&mut doc, "extraordinary"), "the text is hyphenated");
+    assert!(!split(&mut doc, "international"), "the heading is not");
+    doc.set_typography(&hyphens(false), 150, &PageLayout::default(), None).unwrap();
+    assert!(!split(&mut doc, "extraordinary"), "off, the book's none stands");
+    drop(doc);
+    let _ = std::fs::remove_file(&path);
 }
