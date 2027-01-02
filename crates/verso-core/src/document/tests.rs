@@ -15,14 +15,14 @@ mod search_checks;
 
 use bookmark_checks::{bookmark_checks, textless_bookmark_checks};
 use draw_checks::{
-    book_style_checks, color_draw_checks, image_scaling_checks, missing_glyph_checks, small_caps_and_blend_checks,
-    theme_color_checks, viewer_image_checks,
+    book_margin_checks, book_style_checks, color_draw_checks, image_scaling_checks, missing_glyph_checks,
+    small_caps_and_blend_checks, theme_color_checks, viewer_image_checks,
 };
 use format_checks::{fb2_txt_checks, markdown_checks, missing_mimetype_checks, toc_checks};
 use hidden_checks::hidden_ranges_checks;
 use layout_checks::{
-    alignment_checks, page_map_checks, partial_layout_checks, position_checks, preview_protocol_checks,
-    two_page_gutter_checks,
+    alignment_checks, hyphenation_override_checks, page_map_checks, partial_layout_checks, position_checks,
+    preview_protocol_checks, two_page_gutter_checks,
 };
 use rtl_checks::rtl_checks;
 use search_checks::{footnote_checks, lookup_context_checks, search_checks, selection_checks};
@@ -527,6 +527,7 @@ fn opens_draws_and_relays_out_a_book() {
     color_draw_checks(&engine, &layout);
     theme_color_checks(&engine, &layout);
     book_style_checks(&engine, &layout);
+    book_margin_checks(&engine, &layout);
     small_caps_and_blend_checks(&engine, &layout);
     missing_glyph_checks(&engine, &layout);
     image_scaling_checks(&engine, &layout);
@@ -534,6 +535,7 @@ fn opens_draws_and_relays_out_a_book() {
     bookmark_checks(&engine, &layout, &book);
     textless_bookmark_checks(&engine, &layout);
     alignment_checks(&engine, &layout);
+    hyphenation_override_checks(&engine, &layout);
     two_page_gutter_checks(&engine, &layout);
     rtl_checks(&engine, &layout, &cache_dir);
     position_checks(&engine, &layout, &book);
@@ -724,7 +726,8 @@ fn write_huge_epub(from: &std::path::Path, to: &std::path::Path, audio: u64, crc
 
 /// A readaloud over 2 GB, and one over 4 GB with ZIP64 records, opens like any
 /// book, by path or linked: again with its cached layout, without one once it
-/// changed, and without pushing other books out of the cache.
+/// changed, and without pushing other books out of the cache. A 32-bit build
+/// refuses both.
 fn huge_epub_checks(engine: &CreEngine, original_cache: &std::path::Path, layout: &Layout) {
     use crate::library::source;
     let dir = tempfile::tempdir().unwrap();
@@ -758,6 +761,10 @@ fn huge_epub_checks(engine: &CreEngine, original_cache: &std::path::Path, layout
         for audio in [3 << 30, 5 << 30] {
             let what = format!("{audio} bytes at {}", path.display());
             write_huge_epub(&small, &huge, audio, 1);
+            if cfg!(target_pointer_width = "32") {
+                assert!(engine.open(path, layout, None).is_err(), "{what}");
+                continue;
+            }
             assert_eq!(open(path), (pages, false), "{what}");
             assert_eq!(open(path), (pages, true), "{what}, again");
             write_huge_epub(&small, &huge, audio, 2);
@@ -866,10 +873,16 @@ fn write_ncx_epub(path: &std::path::Path, sections: &[String], ncx: &str) {
 
 #[test]
 fn size_and_contrast_step_coarser_past_their_fine_range() {
-    let s = Typography::SIZE;
-    let up: Vec<_> = std::iter::successors(Some(22), |&v| Some(s.next(v, true)).filter(|&n| n != v)).collect();
-    assert_eq!(up, [22, 23, 24, 26, 28, 30, 32, 34, 36, 38, 40, 42, 44, 46, 48]);
-    assert_eq!((s.next(26, false), s.next(24, false), s.next(6, false)), (24, 23, 6));
+    let s = Typography::SIZE_HALF_PT;
+    let up: Vec<_> = std::iter::successors(Some(44), |&v| Some(s.next(v, true)).filter(|&n| n != v)).collect();
+    assert_eq!(
+        up,
+        [
+            44, 45, 46, 47, 48, 50, 52, 54, 56, 58, 60, 62, 64, 66, 68, 70, 72, 74, 76, 78, 80, 82, 84, 86, 88, 90, 92,
+            94, 96
+        ]
+    );
+    assert_eq!((s.next(50, false), s.next(48, false), s.next(12, false)), (48, 47, 12));
     let c = Typography::CONTRAST;
     let up: Vec<_> = std::iter::successors(Some(14), |&v| Some(c.next(v, true)).filter(|&n| n != v)).collect();
     assert_eq!(up, [14, 15, 16, 22, 28, 34]);
